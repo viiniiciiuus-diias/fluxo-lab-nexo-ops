@@ -6,6 +6,17 @@
 
 [English version](README.en.md)
 
+**Ver funcionando agora (online, dados fictícios):**
+
+| Sistema | Endereço |
+| --- | --- |
+| Portal (login, perfis, mapa 3D do estoque) | https://portal-lumora-demo.onrender.com · usuário `admin.demo`, senha `Lumora#Portfolio2026` |
+| Painel de faturamento | https://lumora-faturamento.streamlit.app |
+| Frete Analytics | https://lumora-fretes.streamlit.app |
+
+Planos gratuitos: na primeira visita depois de um tempo parado, o portal leva ~1 min para acordar e cada
+painel pode pedir um clique em "Yes, get this app back up!" e gerar os dados (~2 min).
+
 ![Portal Lumora: tela inicial](docs/prints/02_portal_inicio.png)
 
 ## O problema

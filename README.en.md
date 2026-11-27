@@ -4,6 +4,10 @@
 > Brazilian distributor. The company (*Lumora Distribuidora*), customers, tax IDs (CNPJ), carriers, people and
 > numbers are all **fictional**. Same code; the data is generated on the fly.
 
+**Live demo (fictional data):** portal https://portal-lumora-demo.onrender.com (user `admin.demo`,
+password `Lumora#Portfolio2026`) · billing https://lumora-faturamento.streamlit.app ·
+freight https://lumora-fretes.streamlit.app (free tiers: first visit may take a minute to wake up).
+
 ![Portal](docs/prints/02_portal_inicio.png)
 
 | System | What it does | Stack |
