@@ -1,5 +1,5 @@
 # Publicação do PORTAL de demonstração no Render (plano gratuito). Os painéis vão no Streamlit Community Cloud.
-# Depois de publicar os painéis, troque as duas URLs abaixo pelas deles.
+# Endereços dos painéis publicados no Streamlit Community Cloud.
 services:
   - type: web
     name: portal-lumora-demo
@@ -15,8 +15,8 @@ services:
       - key: CR_PORTAL_HOST
         value: 0.0.0.0
       - key: PYTHON_VERSION
-        value: 3.12.7
+        value: 3.14.4
       - key: CR_URL_FATURAMENTO
-        value: https://SEU-PAINEL-FATURAMENTO.streamlit.app/
+        value: https://lumora-faturamento.streamlit.app/
       - key: CR_URL_FRETES
-        value: https://SEU-PAINEL-FRETES.streamlit.app/
+        value: https://lumora-fretes.streamlit.app/

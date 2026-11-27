@@ -15,7 +15,7 @@
 
 ## Run it
 
-Python 3.12+. Windows: double-click `iniciar_demo.bat`. Linux/Mac: `./iniciar_demo.sh`.
+Python 3.14. Windows: double-click `iniciar_demo.bat`. Linux/Mac: `./iniciar_demo.sh`.
 Portal http://localhost:8600 · Billing http://localhost:8601 · Freight http://localhost:8602.
 Demo users `admin.demo`, `faturamento.demo`, `logistica.demo`, `estoque.demo`, `financeiro.demo`,
 `consulta.demo`, password `Lumora#Portfolio2026`.

@@ -9,6 +9,6 @@ if not exist .venv\Scripts\python.exe (
 .venv\Scripts\python.exe iniciar_demo.py %*
 goto fim
 :erro
-echo Falhou. Precisa do Python 3.12+ instalado: python.org
+echo Falhou. Precisa do Python 3.14 instalado: python.org
 pause
 :fim

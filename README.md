@@ -32,7 +32,7 @@ Na demonstração cada sistema abre no seu endereço, para dar para ver **cada u
 
 ## Como rodar (5 minutos)
 
-Precisa do **Python 3.12 ou mais novo**.
+Precisa do **Python 3.14** (a versão em que tudo foi testado).
 
 **Windows:** dê dois cliques em `iniciar_demo.bat` (na 1ª vez ele cria o ambiente e instala as dependências).
 
@@ -149,7 +149,7 @@ dos dois painéis com os dados da demonstração e acusa qualquer erro.
 ## Publicar online de graça
 
 - **Painéis → Streamlit Community Cloud** (share.streamlit.io): "New app", este repositório, *Main file path*
-  `analise_faturamento/dashboard/app.py` (e outro app com `frete_analytics/src/app.py`), Python 3.12. Na 1ª
+  `analise_faturamento/dashboard/app.py` (e outro app com `frete_analytics/src/app.py`), Python 3.14. Na 1ª
   abertura o painel gera os dados fictícios sozinho (~1,5 min). Para deixar o visitante testar os botões que
   gravam, ponha `CR_DEMO_ALTERAR = "1"` em *Secrets*.
 - **Portal → Render** (render.com): "New Blueprint" com este repositório (usa o `render.yaml`). Troque as
