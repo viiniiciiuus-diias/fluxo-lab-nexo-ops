@@ -1,0 +1,12 @@
+pandas
+openpyxl
+plotly
+streamlit>=1.66.1
+pdfplumber
+pytest
+# versoes minimas sem vulnerabilidades conhecidas (pip-audit, 05/11/2026)
+pillow>=13.0.0
+certifi>=2026.10.18
+urllib3>=2.8.0
+xlwings>=0.37
+python-docx>=1.2.0

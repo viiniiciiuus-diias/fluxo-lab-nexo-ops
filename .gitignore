@@ -1,0 +1,66 @@
+# ===================================================================
+# Portfólio Lumora: NENHUM dado entra no Git, nem fictício.
+# Os dados da demonstração são GERADOS na hora (demo/gerar_dados.py).
+# ===================================================================
+
+# Ambientes e caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Dados gerados pela demonstração e tudo que um sistema grava ao rodar
+demo_dados/
+demo_dados.gerando
+**/data/
+**/output/
+**/logs/
+**/backups/
+**/uploads/
+**/cache/
+
+# Tipos de arquivo de dados: nunca no Git (exceções logo abaixo)
+*.db
+*.db-*
+*.sqlite*
+*.xml
+*.pdf
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.docx
+*.jpg
+*.jpeg
+*.zip
+*.rar
+*.7z
+*.bundle
+*.log
+*.bak
+
+# Segredos e credenciais
+.env
+.env.*
+*.chave
+*.dpapi
+*.pem
+*.key
+*.crt
+certificado/
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+
+# Exceções conscientes: dados PÚBLICOS do IBGE (municípios e contorno dos estados)
+!analise_faturamento/config/municipios.csv

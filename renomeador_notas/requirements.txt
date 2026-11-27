@@ -1,0 +1,5 @@
+# Dependências do renomeador (06/11/2026). Instalar: venv\Scripts\pip install -r requirements.txt
+watchdog>=6.0
+PyMuPDF>=1.27
+pytest>=9.0
+# só para gerar o RenomeadorNotas.exe (dist\): pyinstaller>=6.21

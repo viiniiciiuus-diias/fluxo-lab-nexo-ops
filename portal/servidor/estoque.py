@@ -1,0 +1,458 @@
+"""Mapa do estoque (26/11): lê a planilha de estoque e guarda as edições do gerenciador do estoque.
+
+Ideia: a planilha é a BASE e nunca é alterada pelo sistema. As edições feitas no mapa (pelo PC ou pelo
+celular) ficam no banco estoque.db, uma linha por mudança, com quem, quando e a quantidade antes e depois.
+O estado atual = planilha + edições ainda "abertas", aplicadas em ordem.
+
+Cada edição é guardada como um VALOR FINAL ("este item nesta posição passa a ter 120"), nunca como "+10":
+assim, se a mesma edição for aplicada duas vezes, o resultado não muda. Quando a planilha é atualizada
+com o Excel exportado (botão "Baixar Excel atualizado"), o administrador encerra as edições abertas
+(ficam no histórico, mas deixam de ser aplicadas por cima da planilha).
+
+Se a planilha mudar uma posição que tem edição aberta (alguém atualizou a planilha à mão), a edição continua
+valendo e a posição aparece em "Conferir": a quantidade que a planilha tinha antes da edição não bate mais.
+"""
+from __future__ import annotations
+
+import io
+import re
+import shutil
+import sqlite3
+import tempfile
+import threading
+import unicodedata
+from datetime import date, datetime
+from pathlib import Path
+
+from . import config
+
+RUAS, PREDIOS, NIVEIS = 6, 32, 5           # conferido na planilha em 26/11: 6 x 32 x 5 = 960 posições
+MAX_QTDE = 1_000_000
+
+# Colunas da aba Base (cabeçalho na linha 2) -> nome interno
+COLUNAS = {"Rua": "rua", "Prédio": "predio", "Nível": "nivel", "Qtde": "qtde", "Categoria": "categoria",
+           "Código Barras": "codigo_barras", "Produto": "produto", "Sabor/Cor": "sabor", "Validade": "validade",
+           "LOTE": "lote", "Marca": "marca", "CD": "cd", "ID": "id_produto", "Fornecedor": "fornecedor",
+           "Status": "status"}
+COLUNAS_CATALOGO = {"ID NOVO": "id_produto", "CODIGO DE BARRAS": "codigo_barras", "DESCRIÇÃO": "produto",
+                    "SABOR/COR": "sabor", "FABRICANTE": "marca", "CATEGORIA": "categoria"}
+
+ESQUEMA = """
+CREATE TABLE ajustes (
+    id INTEGER PRIMARY KEY,
+    operacao INTEGER NOT NULL,          -- agrupa as linhas de uma mesma ação (mover = saída + entrada)
+    tipo TEXT NOT NULL,                 -- quantidade | tirar | colocar | mover_saida | mover_entrada
+    quando TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    ip TEXT NOT NULL DEFAULT '',
+    rua INTEGER NOT NULL, predio INTEGER NOT NULL, nivel INTEGER NOT NULL,
+    chave TEXT NOT NULL,                -- identifica o item: ID|produto|sabor|lote
+    produto TEXT NOT NULL, sabor TEXT NOT NULL DEFAULT '', marca TEXT NOT NULL DEFAULT '',
+    categoria TEXT NOT NULL DEFAULT '', id_produto TEXT NOT NULL DEFAULT '', lote TEXT NOT NULL DEFAULT '',
+    validade TEXT, codigo_barras TEXT NOT NULL DEFAULT '',
+    qtde_antes INTEGER,                 -- NULL = o item não estava na posição
+    qtde_depois INTEGER,                -- NULL = o item saiu da posição
+    obs TEXT NOT NULL DEFAULT '',
+    encerrado_em TEXT, encerrado_por TEXT
+);
+CREATE INDEX ix_ajustes_abertos ON ajustes(encerrado_em, id);
+CREATE TABLE recontagens (
+    id INTEGER PRIMARY KEY,
+    rua INTEGER NOT NULL, predio INTEGER NOT NULL, nivel INTEGER NOT NULL,
+    motivo TEXT NOT NULL DEFAULT '',
+    marcado_em TEXT NOT NULL, marcado_por TEXT NOT NULL,
+    resolvido_em TEXT, resolvido_por TEXT, resultado TEXT
+);
+"""
+VERSAO = 1
+
+
+class ErroEstoque(ValueError):
+    """Pedido inválido (mostrado para a pessoa)."""
+
+
+def agora():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+# ------------------------------------------------------------------ banco
+def conectar(caminho=None):
+    caminho = Path(caminho or config.ESTOQUE_BANCO)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(caminho, timeout=10, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < VERSAO:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+                for comando in ESQUEMA.split(";"):
+                    if comando.strip():
+                        conn.execute(comando)
+                conn.execute(f"PRAGMA user_version = {VERSAO}")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    return conn
+
+
+# --------------------------------------------------------------- planilha
+def _texto(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def _inteiro(v):
+    t = _texto(v).replace(",", ".")
+    if not t:
+        return None
+    try:
+        return int(float(t))
+    except ValueError:
+        return None
+
+
+def _validade(v):
+    """(data ISO ou None, aviso ou None). Aceita data do Excel e texto como '06/28' ou '06./28'."""
+    if isinstance(v, (datetime, date)):
+        if v.year < 2000:
+            return None, f"validade com ano {v.year}"
+        return (v.date() if isinstance(v, datetime) else v).isoformat(), None
+    t = _texto(v)
+    if not t:
+        return None, None
+    m = re.fullmatch(r"(\d{1,2})\D+(\d{2}|\d{4})", t)
+    if m:
+        mes, ano = int(m.group(1)), int(m.group(2))
+        ano += 2000 if ano < 100 else 0
+        if 1 <= mes <= 12:
+            return date(ano, mes, 1).isoformat(), f"validade em texto '{t}' lida como {mes:02d}/{ano}"
+    return None, f"validade ilegível '{t}'"
+
+
+def chave_item(id_produto, produto, sabor, lote) -> str:
+    return "|".join(_normal(x) for x in (id_produto, produto, sabor, lote))
+
+
+def _normal(s) -> str:
+    s = unicodedata.normalize("NFKC", _texto(s)).upper()
+    return re.sub(r"\s+", " ", s)
+
+
+def _linhas(aba, linha_cabecalho, colunas):
+    """Lê uma aba como dicionários, achando as colunas pelo nome do cabeçalho."""
+    indice = {}
+    for i, linha in enumerate(aba.iter_rows(values_only=True), start=1):
+        if i < linha_cabecalho:
+            continue
+        if i == linha_cabecalho:
+            indice = {colunas[_texto(v)]: j for j, v in enumerate(linha) if _texto(v) in colunas}
+            faltam = set(colunas.values()) - set(indice)
+            if faltam:
+                raise ErroEstoque(f"Planilha: faltam as colunas {', '.join(sorted(faltam))} na aba {aba.title}.")
+            continue
+        yield i, {nome: (linha[j] if j < len(linha) else None) for nome, j in indice.items()}
+
+
+def ler_planilha(caminho: Path) -> dict:
+    """Lê a aba Base (posições) e a aba PRODUTOS 2.0 (catálogo). Só leitura: lê uma cópia."""
+    import openpyxl  # só aqui: o resto do portal não precisa dele
+    with tempfile.TemporaryDirectory() as tmp:
+        copia = Path(tmp) / ("estoque" + caminho.suffix.lower())
+        shutil.copy2(caminho, copia)   # o Excel trava o arquivo aberto; a cópia sempre pode ser lida
+        wb = openpyxl.load_workbook(copia, read_only=True, data_only=True, keep_links=False)
+        try:
+            itens, avisos, em_branco = [], [], 0
+            for n_linha, r in _linhas(wb["Base"], 2, COLUNAS):
+                rua, predio, nivel = _inteiro(r["rua"]), _inteiro(r["predio"]), _inteiro(r["nivel"])
+                produto = _texto(r["produto"])
+                if rua is None and predio is None and nivel is None:
+                    if produto:
+                        avisos.append({"linha": n_linha, "msg": f"produto '{produto}' sem endereço"})
+                    else:
+                        em_branco += 1
+                    continue
+                if not (rua and predio and nivel) or rua > RUAS or predio > PREDIOS or nivel > NIVEIS:
+                    avisos.append({"linha": n_linha, "msg": f"endereço inválido rua={rua} prédio={predio} nível={nivel}"})
+                    continue
+                if not produto:
+                    continue          # posição listada sem produto = vazia
+                validade, aviso = _validade(r["validade"])
+                if aviso:
+                    avisos.append({"linha": n_linha, "msg": f"{produto}: {aviso}"})
+                qtde = _inteiro(r["qtde"])
+                if qtde is None:
+                    avisos.append({"linha": n_linha, "msg": f"{produto}: quantidade vazia ou não numérica"})
+                item = {"rua": rua, "predio": predio, "nivel": nivel, "produto": produto,
+                        "sabor": _texto(r["sabor"]), "marca": _texto(r["marca"]), "categoria": _texto(r["categoria"]),
+                        "id_produto": _texto(r["id_produto"]), "lote": _texto(r["lote"]), "validade": validade,
+                        "codigo_barras": _texto(r["codigo_barras"]), "fornecedor": _texto(r["fornecedor"]),
+                        "status": _texto(r["status"]), "qtde": qtde}
+                item["chave"] = chave_item(item["id_produto"], produto, item["sabor"], item["lote"])
+                itens.append(item)
+            catalogo = []
+            if "PRODUTOS 2.0" in wb.sheetnames:
+                vistos = set()
+                for _n, r in _linhas(wb["PRODUTOS 2.0"], 2, COLUNAS_CATALOGO):
+                    p = {k: _texto(v) for k, v in r.items()}
+                    if p["produto"] and (p["id_produto"], p["produto"], p["sabor"]) not in vistos:
+                        vistos.add((p["id_produto"], p["produto"], p["sabor"]))
+                        catalogo.append(p)
+        finally:
+            wb.close()
+    return {"itens": itens, "catalogo": catalogo, "avisos": avisos, "linhas_em_branco": em_branco}
+
+
+_cache = {"marca": None, "dados": None}
+_trava = threading.Lock()
+
+
+def planilha(caminho=None) -> dict:
+    """Planilha lida, guardada em memória até o arquivo mudar (data e tamanho)."""
+    caminho = Path(caminho or config.ESTOQUE_PLANILHA)
+    if not caminho.exists():
+        raise ErroEstoque(f"Planilha de estoque não encontrada: {caminho}")
+    st = caminho.stat()
+    marca = (str(caminho), st.st_mtime_ns, st.st_size)
+    with _trava:
+        if _cache["marca"] != marca:
+            dados = ler_planilha(caminho)
+            dados["arquivo"] = caminho.name
+            dados["modificada_em"] = datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")
+            _cache.update(marca=marca, dados=dados)
+        return _cache["dados"]
+
+
+# ----------------------------------------------------------------- estado
+def _pos_valida(rua, predio, nivel):
+    if not (1 <= rua <= RUAS and 1 <= predio <= PREDIOS and 1 <= nivel <= NIVEIS):
+        raise ErroEstoque(f"Posição inexistente: rua {rua}, prédio {predio}, nível {nivel}.")
+
+
+def estado(conn, base: dict) -> dict:
+    """Planilha + edições abertas. Devolve itens atuais, quais posições foram editadas e as que pedem conferência."""
+    atual = {}
+    for it in base["itens"]:
+        k = (it["rua"], it["predio"], it["nivel"], it["chave"])
+        if k in atual:      # mesmo item repetido na mesma posição: soma (a planilha às vezes tem duas linhas)
+            a = atual[k]
+            if a["qtde"] is not None or it["qtde"] is not None:
+                a["qtde"] = (a["qtde"] or 0) + (it["qtde"] or 0)
+        else:
+            atual[k] = dict(it)
+    editadas, conferir = set(), {}
+    for a in conn.execute("SELECT * FROM ajustes WHERE encerrado_em IS NULL ORDER BY id"):
+        k = (a["rua"], a["predio"], a["nivel"], a["chave"])
+        tinha = atual[k]["qtde"] if k in atual else None
+        presente = k in atual
+        if (a["qtde_antes"] is None and presente) or (a["qtde_antes"] is not None and (not presente or tinha != a["qtde_antes"])):
+            conferir[f"{a['rua']}-{a['predio']}-{a['nivel']}"] = (
+                f"{a['produto']}: a planilha tem {tinha if presente else 'nada'}, "
+                f"a edição de {a['usuario']} partiu de {a['qtde_antes'] if a['qtde_antes'] is not None else 'nada'}")
+        if a["qtde_depois"] is None:
+            atual.pop(k, None)
+        else:
+            novo = dict(atual.get(k) or {})
+            novo.update({c: a[c] for c in ("rua", "predio", "nivel", "chave", "produto", "sabor", "marca", "categoria",
+                                           "id_produto", "lote", "validade", "codigo_barras")})
+            novo["qtde"] = a["qtde_depois"]
+            atual[k] = novo
+        editadas.add(f"{a['rua']}-{a['predio']}-{a['nivel']}")
+    itens = sorted(atual.values(), key=lambda i: (i["rua"], i["predio"], i["nivel"], i["produto"], i["sabor"]))
+    return {"itens": itens, "editadas": sorted(editadas), "conferir": conferir}
+
+
+def _item_na_posicao(conn, base, rua, predio, nivel, chave):
+    for it in estado(conn, base)["itens"]:
+        if (it["rua"], it["predio"], it["nivel"], it["chave"]) == (rua, predio, nivel, chave):
+            return it
+    return None
+
+
+def _gravar(conn, operacao, tipo, usuario, ip, rua, predio, nivel, item, antes, depois, obs=""):
+    conn.execute(
+        """INSERT INTO ajustes (operacao, tipo, quando, usuario, ip, rua, predio, nivel, chave, produto, sabor, marca,
+               categoria, id_produto, lote, validade, codigo_barras, qtde_antes, qtde_depois, obs)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (operacao, tipo, agora(), usuario, ip, rua, predio, nivel, item["chave"], item["produto"], item.get("sabor", ""),
+         item.get("marca", ""), item.get("categoria", ""), item.get("id_produto", ""), item.get("lote", ""),
+         item.get("validade"), item.get("codigo_barras", ""), antes, depois, obs[:300]))
+
+
+def _qtde(valor, minimo=0):
+    q = _inteiro(valor)
+    if q is None or q < minimo or q > MAX_QTDE:
+        raise ErroEstoque(f"Quantidade inválida: informe um número inteiro de {minimo} a {MAX_QTDE:,}.".replace(",", "."))
+    return q
+
+
+def editar(conn, base, usuario, ip, dados) -> str:
+    """Aplica uma edição. dados: tipo, rua, predio, nivel, chave e conforme o tipo qtde / destino / produto.
+
+    Devolve um resumo para o registro de acesso. Levanta ErroEstoque se o pedido não faz sentido.
+    """
+    tipo = dados.get("tipo", "")
+    rua, predio, nivel = (_inteiro(dados.get(c)) or 0 for c in ("rua", "predio", "nivel"))
+    _pos_valida(rua, predio, nivel)
+    obs = _texto(dados.get("obs"))
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        operacao = conn.execute("SELECT COALESCE(MAX(operacao), 0) + 1 FROM ajustes").fetchone()[0]
+        onde = f"R{rua}·P{predio}·N{nivel}"
+        if tipo == "colocar":
+            id_produto = _texto(dados.get("id_produto"))
+            cat = next((p for p in base["catalogo"] if p["id_produto"] and p["id_produto"] == id_produto), None)
+            if cat is None:
+                raise ErroEstoque("Escolha o produto na lista do catálogo (aba PRODUTOS 2.0).")
+            q = _qtde(dados.get("qtde"), minimo=1)
+            validade = _texto(dados.get("validade")) or None
+            if validade and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", validade):
+                raise ErroEstoque("Validade inválida.")
+            item = {**cat, "lote": _texto(dados.get("lote"))[:40], "validade": validade}
+            item["chave"] = chave_item(item["id_produto"], item["produto"], item["sabor"], item["lote"])
+            existente = _item_na_posicao(conn, base, rua, predio, nivel, item["chave"])
+            antes = existente["qtde"] if existente else None
+            _gravar(conn, operacao, "colocar", usuario, ip, rua, predio, nivel, item, antes, (antes or 0) + q, obs)
+            resumo = f"colocou {q} de {item['produto']} {item['sabor']} em {onde}"
+        else:
+            chave = _texto(dados.get("chave"))
+            item = _item_na_posicao(conn, base, rua, predio, nivel, chave)
+            if item is None:
+                raise ErroEstoque("Esse item não está mais nessa posição (alguém pode ter mexido). Atualize o mapa.")
+            antes = item["qtde"]
+            if tipo == "quantidade":
+                q = _qtde(dados.get("qtde"))
+                if q == antes:
+                    raise ErroEstoque("A quantidade é a mesma.")
+                _gravar(conn, operacao, "quantidade", usuario, ip, rua, predio, nivel, item, antes, q or None, obs)
+                resumo = f"quantidade de {item['produto']} {item['sabor']} em {onde}: {antes} -> {q}"
+            elif tipo == "tirar":
+                _gravar(conn, operacao, "tirar", usuario, ip, rua, predio, nivel, item, antes, None, obs)
+                resumo = f"tirou {item['produto']} {item['sabor']} de {onde} ({antes})"
+            elif tipo == "mover":
+                drua, dpred, dniv = (_inteiro(dados.get(c)) or 0 for c in ("d_rua", "d_predio", "d_nivel"))
+                _pos_valida(drua, dpred, dniv)
+                if (drua, dpred, dniv) == (rua, predio, nivel):
+                    raise ErroEstoque("A posição de destino é a mesma de origem.")
+                total = antes or 0
+                q = _qtde(dados.get("qtde") or total, minimo=1)
+                if antes is not None and q > total:
+                    raise ErroEstoque(f"Só há {total} nessa posição.")
+                fica = (total - q) if antes is not None else None
+                _gravar(conn, operacao, "mover_saida", usuario, ip, rua, predio, nivel, item, antes, fica or None, obs)
+                destino = _item_na_posicao(conn, base, drua, dpred, dniv, chave)
+                d_antes = destino["qtde"] if destino else None
+                _gravar(conn, operacao, "mover_entrada", usuario, ip, drua, dpred, dniv, item, d_antes,
+                        (d_antes or 0) + q, obs)
+                resumo = f"moveu {q} de {item['produto']} {item['sabor']} de {onde} para R{drua}·P{dpred}·N{dniv}"
+            else:
+                raise ErroEstoque("Tipo de edição desconhecido.")
+        conn.execute("COMMIT")
+        return resumo
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def marcar_recontagem(conn, usuario, rua, predio, nivel, motivo):
+    _pos_valida(rua, predio, nivel)
+    if conn.execute("SELECT 1 FROM recontagens WHERE rua=? AND predio=? AND nivel=? AND resolvido_em IS NULL",
+                    (rua, predio, nivel)).fetchone():
+        raise ErroEstoque("Essa posição já está marcada para recontar.")
+    conn.execute("INSERT INTO recontagens (rua, predio, nivel, motivo, marcado_em, marcado_por) VALUES (?,?,?,?,?,?)",
+                 (rua, predio, nivel, _texto(motivo)[:200], agora(), usuario))
+
+
+def resolver_recontagem(conn, usuario, rid, resultado):
+    cur = conn.execute("UPDATE recontagens SET resolvido_em=?, resolvido_por=?, resultado=? "
+                       "WHERE id=? AND resolvido_em IS NULL", (agora(), usuario, _texto(resultado)[:200], rid))
+    if cur.rowcount != 1:
+        raise ErroEstoque("Recontagem não encontrada ou já resolvida.")
+
+
+def encerrar_ajustes(conn, usuario) -> int:
+    """Depois que a planilha foi atualizada com o Excel exportado: as edições deixam de ser aplicadas por cima."""
+    cur = conn.execute("UPDATE ajustes SET encerrado_em=?, encerrado_por=? WHERE encerrado_em IS NULL",
+                       (agora(), usuario))
+    return cur.rowcount
+
+
+def recontagens_abertas(conn):
+    return [dict(r) for r in conn.execute(
+        "SELECT id, rua, predio, nivel, motivo, marcado_em, marcado_por FROM recontagens "
+        "WHERE resolvido_em IS NULL ORDER BY id")]
+
+
+def ajustes_abertos(conn, limite=200):
+    return [dict(r) for r in conn.execute(
+        "SELECT id, operacao, tipo, quando, usuario, rua, predio, nivel, produto, sabor, lote, qtde_antes, qtde_depois, obs "
+        "FROM ajustes WHERE encerrado_em IS NULL ORDER BY id DESC LIMIT ?", (limite,))]
+
+
+def dados_do_mapa(conn, caminho_planilha=None) -> dict:
+    base = planilha(caminho_planilha)
+    est = estado(conn, base)
+    n_abertos = conn.execute("SELECT COUNT(*) FROM ajustes WHERE encerrado_em IS NULL").fetchone()[0]
+    campos = ("rua", "predio", "nivel", "chave", "produto", "sabor", "marca", "categoria", "id_produto", "lote",
+              "validade", "qtde")
+    return {
+        "dimensoes": {"ruas": RUAS, "predios": PREDIOS, "niveis": NIVEIS},
+        "planilha": base["arquivo"], "planilha_modificada_em": base["modificada_em"],
+        "gerado_em": agora(),
+        "itens": [{c: it.get(c) for c in campos} for it in est["itens"]],
+        "editadas": est["editadas"], "conferir": est["conferir"],
+        "recontagens": recontagens_abertas(conn),
+        "ajustes": ajustes_abertos(conn), "ajustes_abertos": n_abertos,
+        "catalogo": [{"id": p["id_produto"], "nome": f"{p['produto']} · {p['sabor']}".strip(" ·"),
+                      "marca": p["marca"]} for p in base["catalogo"] if p["id_produto"]],
+        "avisos": base["avisos"], "linhas_em_branco": base["linhas_em_branco"],
+    }
+
+
+def exportar_excel(conn, caminho_planilha=None) -> bytes:
+    """Excel com a aba Base no estado atual (mesmas colunas da planilha) e a lista de edições abertas.
+
+    É um arquivo NOVO para conferir e colar na planilha; a planilha original não é alterada.
+    """
+    import openpyxl
+    from openpyxl.styles import Font
+    base = planilha(caminho_planilha)
+    est = estado(conn, base)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Base"
+    cab = list(COLUNAS)
+    ws.append(cab)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    por_pos = {}
+    for it in est["itens"]:
+        por_pos.setdefault((it["rua"], it["predio"], it["nivel"]), []).append(it)
+    for rua in range(1, RUAS + 1):
+        for predio in range(1, PREDIOS + 1):
+            for nivel in range(1, NIVEIS + 1):
+                cd = f"{rua}{predio}{nivel}"
+                for it in por_pos.get((rua, predio, nivel)) or [None]:
+                    if it is None:        # posição vazia continua listada, como na planilha
+                        ws.append([rua, predio, nivel, None, None, None, None, None, None, None, None, int(cd)])
+                        continue
+                    val = datetime.fromisoformat(it["validade"]) if it.get("validade") else None
+                    ws.append([rua, predio, nivel, it["qtde"], it["categoria"], it.get("codigo_barras") or None,
+                               it["produto"], it["sabor"], val, it["lote"] or None, it["marca"], int(cd),
+                               it["id_produto"] or None, it.get("fornecedor") or None, _inteiro(it.get("status"))])
+                    if val:
+                        ws.cell(ws.max_row, 9).number_format = "mm/yyyy"
+    aj = wb.create_sheet("Edições abertas")
+    aj.append(["Quando", "Quem", "Ação", "Rua", "Prédio", "Nível", "Produto", "Sabor", "Lote", "Antes", "Depois", "Obs."])
+    for c in aj[1]:
+        c.font = Font(bold=True)
+    for a in reversed(ajustes_abertos(conn, limite=100_000)):
+        aj.append([a["quando"].replace("T", " "), a["usuario"], a["tipo"], a["rua"], a["predio"], a["nivel"],
+                   a["produto"], a["sabor"], a["lote"], a["qtde_antes"], a["qtde_depois"], a["obs"]])
+    saida = io.BytesIO()
+    wb.save(saida)
+    return saida.getvalue()

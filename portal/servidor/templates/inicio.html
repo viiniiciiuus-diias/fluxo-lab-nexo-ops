@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Início{% endblock %}
+{% block corpo %}
+<header class="saudacao">
+  <div>
+    <h1>Olá, {{ sessao.nome.split()[0] }}</h1>
+    <p class="sub">Perfil <b>{{ sessao.perfil }}</b>{% if not pode_alterar %}, somente consulta{% endif %}</p>
+  </div>
+  {% if servicos %}
+  <ul class="servicos" aria-label="Situação dos painéis">{% for nome, ok in servicos.items() %}<li class="{{ 'ok' if ok else 'erro' }}">{{ nome }} {{ 'no ar' if ok else 'fora do ar' }}</li>{% endfor %}</ul>
+  {% endif %}
+</header>
+{% if request.args.get('sem_acesso') %}<p class="erro">Seu perfil não tem acesso a esse painel.</p>{% endif %}
+{% for grupo, itens in grupos.items() %}
+<section class="grupo">
+  <h2>{{ grupo }}</h2>
+  <div class="grade">
+    {% for i in itens %}
+    <a class="modulo" href="{{ i.url }}"><b>{{ i.titulo }}</b><span>{{ i.descricao }}</span></a>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
+<p class="aviso">Seu perfil ainda não tem nenhuma página liberada. Fale com o administrador.</p>
+{% endfor %}
+{% if celular %}
+<section class="grupo celular">
+  <h2>Abrir no celular</h2>
+  <div class="celular-corpo">
+    <img class="qr" src="{{ celular.qr }}" alt="QR code com o endereço do portal">
+    <div>
+      <p>Aponte a câmera do celular para o código ou digite <b>{{ celular.url }}</b>{% for o in celular.outros %} (ou {{ o }}){% endfor %}.</p>
+      <ul>
+        <li>O celular precisa estar no <b>mesmo Wi-Fi da empresa</b> deste computador. Wi-Fi de visitante costuma não
+          enxergar os computadores: aí não abre.</li>
+        <li>No celular o nome <b>servidor-demo</b> não funciona (só os computadores com Windows entendem): use o número acima.</li>
+        <li>Na primeira vez o navegador avisa que a conexão "não é particular" (o certificado é do próprio portal):
+          toque em <b>Avançado</b> e <b>Continuar</b>.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

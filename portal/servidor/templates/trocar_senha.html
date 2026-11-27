@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titulo %}Trocar senha{% endblock %}
+{% block classe %}{{ 'centro' if obrigatoria }}{% endblock %}
+{% block corpo %}
+<section class="cartao estreito{{ ' acesso' if obrigatoria }}">
+  {% if obrigatoria %}<img class="logo" src="/static/logo-lumora.svg" alt="Lumora" width="190" height="57">{% endif %}
+  <h1>Trocar senha</h1>
+  {% if obrigatoria %}<p class="aviso">Esta é uma senha provisória: crie a sua para continuar.</p>{% endif %}
+  {% if ok %}<p class="ok">Senha trocada. As outras sessões abertas com a senha antiga foram encerradas.</p>{% endif %}
+  {% for e in erros %}<p class="erro">{{ e }}</p>{% endfor %}
+  <form method="post" action="/trocar-senha">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Senha atual <input name="atual" type="password" autocomplete="current-password" required></label>
+    <label>Nova senha <input name="nova" type="password" autocomplete="new-password" minlength="12" required></label>
+    <label>Repita a nova senha <input name="confirma" type="password" autocomplete="new-password" minlength="12" required></label>
+    <button type="submit">Trocar</button>
+  </form>
+  <p class="nota">Pelo menos 12 caracteres. Uma frase curta que só você conhece é mais segura e mais fácil de
+  lembrar do que uma palavra com símbolos. Não use seu nome nem seu usuário.</p>
+</section>
+{% endblock %}

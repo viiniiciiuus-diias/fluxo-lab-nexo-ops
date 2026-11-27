@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Código{% endblock %}
+{% block classe %}centro{% endblock %}
+{% block corpo %}
+<section class="cartao estreito acesso">
+  <img class="logo" src="/static/logo-lumora.svg" alt="Lumora" width="190" height="57">
+  <h1>Verificação em 2 etapas</h1>
+  <p>Digite o código de 6 dígitos do aplicativo autenticador do seu celular.</p>
+  {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+  <form method="post" action="/entrar/codigo">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="volta" value="{{ volta }}">
+    <label>Código <input name="codigo" inputmode="numeric" autocomplete="one-time-code" required autofocus maxlength="8"></label>
+    <button type="submit">Confirmar</button>
+  </form>
+  <p class="nota"><a href="/sair">Cancelar</a></p>
+</section>
+{% endblock %}

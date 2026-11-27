@@ -1,0 +1,253 @@
+/* Portal Lumora (versão do portfólio).
+   Planos verde-azulados e feixes de linhas finas; no sistema original os planos eram inclinados
+   (a faixa do logo) e vermelhos. Fonte do sistema (nada é baixado; a CSP continua sem font-src).
+   Sem JavaScript. */
+:root {
+  --asfalto: #0c0e13;      /* fundo (mesmo tom dos painéis Streamlit) */
+  --chapa: #151922;        /* superfícies */
+  --chapa-2: #1c212c;      /* hover */
+  --linha: #2a303c;        /* linhas de 1px */
+  --linha-forte: #3a4252;
+  --texto: #f2f3f5;
+  --fraco: #959eac;
+  --primaria: #0b7f78;     /* verde-azulado Lumora: planos e botões */
+  --primaria-escura: #085e59;        /* verde-azulado escuro Lumora */
+  --primaria-clara: #3fd3c4; /* texto/link verde-azulado com contraste no escuro */
+  --verde: #3dd68c;
+  --ambar: #ffb547;
+  --inclinacao: 0deg;   /* portfólio: sem a faixa inclinada do visual original */
+  --display: "Segoe UI", Roboto, "Helvetica Neue", system-ui, sans-serif;
+  --corpo: "Segoe UI", Roboto, "Helvetica Neue", system-ui, sans-serif;
+  color-scheme: dark;
+}
+/* 25/11 (usuário): tema claro, escolhido no rodapé ou no menu dos painéis (cookie cr_tema) */
+html[data-tema="claro"] {
+  --asfalto: #f6f7f9; --chapa: #ffffff; --chapa-2: #eef0f4; --linha: #d5d9e0; --linha-forte: #b9c0cb;
+  --texto: #1b1f27; --fraco: #5b6474; --primaria-clara: #085e59; --verde: #12804f; --ambar: #9a6200;
+  color-scheme: light;
+}
+html[data-tema="claro"] main.centro > .cartao { box-shadow: 0 20px 50px rgba(20, 30, 50, .12); }
+html[data-tema="claro"] input:hover, html[data-tema="claro"] select:hover { border-color: #9aa3b1; }
+* { box-sizing: border-box; }
+html { background: var(--asfalto); }
+body { margin: 0; background: var(--asfalto); color: var(--texto); font: 15px/1.5 var(--corpo);
+  min-height: 100vh; display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+a { color: var(--primaria-clara); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--texto); }
+:focus-visible { outline: 2px solid var(--primaria-clara); outline-offset: 3px; }
+main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 36px 24px 48px; }
+footer { color: var(--fraco); font-size: 12px; padding: 14px 24px; border-top: 1px solid var(--linha);
+  text-align: center; }
+
+/* ---- homologação (23/11): faixa fixa no topo e moldura âmbar, para nunca confundir com a produção */
+.faixa-homologacao { position: sticky; top: 0; z-index: 1000; padding: 6px 16px; text-align: center;
+  font: 600 14px/1.3 var(--corpo); color: #111; letter-spacing: .02em;
+  background: repeating-linear-gradient(-45deg, #ffb547 0 18px, #ffc96e 18px 36px); }
+.faixa-homologacao b { letter-spacing: .08em; }
+body.homologacao::after { content: ""; position: fixed; inset: 0; border: 4px solid #ffb547;
+  pointer-events: none; z-index: 999; }
+
+/* ----------------------------------------------------------------- tipografia */
+h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.1; }
+h1 { font-size: clamp(30px, 4vw, 42px); margin: 0 0 8px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+  letter-spacing: -.01em; }
+h1 small { color: var(--fraco); font-family: var(--corpo); font-size: 16px; font-weight: 400; letter-spacing: 0; }
+h2 { font-size: 22px; margin: 32px 0 12px; color: var(--texto); }
+.cartao h2:first-child { margin-top: 0; }
+h3 { font-size: 17px; margin: 22px 0 4px; }
+.sub, .nota { color: var(--fraco); }
+.sub { margin: 0 0 4px; }
+.nota { font-size: 13px; }
+b, strong { font-weight: 600; }
+
+/* --------------------------------------------------------------- barra do topo */
+.topo { display: flex; align-items: center; gap: 28px; padding: 0 24px; min-height: 64px;
+  border-bottom: 1px solid var(--linha); background: var(--asfalto); flex-wrap: wrap; position: relative; }
+.topo::after { /* fio verde-azulado inclinado que "sai" do logo */
+  content: ""; position: absolute; left: 24px; bottom: -1px; width: 132px; height: 2px; background: var(--primaria);
+  transform: skewX(var(--inclinacao)); }
+.marca { display: block; line-height: 0; padding: 10px 0; }
+.marca img { height: 32px; width: auto; }
+.topo nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.topo nav a { position: relative; color: var(--fraco); text-decoration: none; padding: 21px 12px; font-size: 14.5px; }
+.topo nav a:hover { color: var(--texto); }
+.topo nav a.ativo { color: var(--texto); }
+.topo nav a.ativo::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 12px; height: 3px;
+  background: var(--primaria); transform: skewX(var(--inclinacao)); }
+.quem { display: flex; gap: 18px; align-items: center; }
+.quem a { color: var(--texto); text-decoration: none; display: flex; flex-direction: column; line-height: 1.25;
+  text-align: right; }
+.quem a small { color: var(--fraco); font-size: 12px; }
+.quem a:hover small { color: var(--primaria-clara); }
+.quem a.sair { display: inline-block; padding: 7px 16px; border: 1px solid var(--linha-forte); font-size: 13.5px; }
+.quem a.sair:hover { border-color: var(--primaria-clara); color: var(--texto); }
+
+/* ------------------------------------------------------- telas de entrada (centro) */
+main.centro { position: relative; max-width: none; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; isolation: isolate; padding: 48px 24px; }
+main.centro::before, main.centro::after { content: ""; position: absolute; top: -10%; bottom: -10%;
+  transform: skewX(var(--inclinacao)); z-index: -1; pointer-events: none; }
+main.centro::before { /* plano verde-azulado */
+  left: -24%; width: 56%; background: linear-gradient(170deg, var(--primaria) 0%, var(--primaria) 55%, var(--primaria-escura) 100%); }
+main.centro::after { /* feixe de linhas finas, paralelo ao plano */
+  left: 33%; width: 190px;
+  background: repeating-linear-gradient(90deg, rgba(63, 211, 196, .55) 0 1px, transparent 1px 15px); }
+.palco { width: 100%; max-width: 1120px; display: grid; grid-template-columns: 1fr 420px; gap: 56px; align-items: center; }
+.chamada { color: #fff; }
+.chamada p.titulo-portal { color: #fff; font-family: var(--display); font-weight: 700; font-size: clamp(64px, 10vw, 148px);
+  line-height: .86; letter-spacing: -.02em; margin: 0; transform-origin: left bottom; }
+.chamada .linha-fina { display: block; width: min(340px, 70%); height: 1px; background: rgba(255, 255, 255, .7);
+  margin: 28px 0 16px; }
+.chamada p { margin: 0; max-width: 30ch; font-size: 17px; line-height: 1.45; color: rgba(255, 255, 255, .92); }
+.acesso { padding: 32px 32px 26px; }
+.acesso .logo { display: block; width: 190px; height: auto; margin: 0 0 26px; }
+.acesso h1 { font-size: 30px; }
+main.centro > .cartao { box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }
+
+@media (prefers-reduced-motion: no-preference) {
+  main.entrada::before { animation: entra-plano .7s cubic-bezier(.2, .7, .1, 1) both; }
+  main.entrada::after { animation: entra-feixe .9s .15s cubic-bezier(.2, .7, .1, 1) both; }
+  main.entrada .titulo-portal { animation: entra-titulo .7s .1s cubic-bezier(.2, .7, .1, 1) both; }
+}
+@keyframes entra-plano { from { transform: translateX(-40%) skewX(var(--inclinacao)); } }
+@keyframes entra-feixe { from { transform: translateX(-120%) skewX(var(--inclinacao)); opacity: 0; } }
+@keyframes entra-titulo { from { transform: translateX(-30px); opacity: 0; } }
+
+/* -------------------------------------------------------------------- cartões */
+.cartao { background: var(--chapa); border: 1px solid var(--linha); border-radius: 3px; padding: 24px 26px; margin: 14px 0; }
+.estreito { max-width: 460px; width: 100%; }
+.duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start; }
+.duas > .cartao { margin: 14px 0 0; }
+
+/* ------------------------------------------------------------------ formulários */
+form label { display: block; margin: 14px 0; color: var(--fraco); font-size: 13px; }
+form label.linha { display: flex; gap: 10px; align-items: center; color: var(--texto); font-size: 14px; margin: 6px 0; }
+label.herdada { color: var(--fraco); }
+label.linha small { color: var(--fraco); }
+input, select { width: 100%; margin-top: 6px; padding: 10px 12px; background: var(--asfalto); color: var(--texto);
+  border: 1px solid var(--linha-forte); border-radius: 2px; font: inherit; font-size: 15px; }
+input:hover, select:hover { border-color: #4d5668; }
+input:focus, select:focus { outline: 2px solid var(--primaria-clara); outline-offset: 1px; border-color: transparent; }
+input:disabled, select:disabled { opacity: .55; }
+input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--primaria); flex: none; }
+label.linha input { width: auto; margin: 0; }
+
+/* Botão: retângulo com fundo inclinado (o foco continua retangular e visível). */
+button, .botao { position: relative; isolation: isolate; display: inline-block; margin: 14px 0 0 10px; padding: 10px 24px;
+  background: none; color: #fff; border: 0; font: inherit; font-weight: 600; font-size: 14.5px; cursor: pointer;
+  text-decoration: none; line-height: 1.3; }
+button::before, .botao::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--primaria);
+  transform: skewX(var(--inclinacao)); transition: background-color .15s; }
+button:hover::before, .botao:hover::before { background: var(--primaria-escura); }
+button:hover, .botao:hover { color: #fff; }
+button.perigo { color: var(--primaria-clara); }
+button.perigo::before { background: transparent; border: 1px solid var(--primaria-clara); }
+button.perigo:hover { color: #fff; }
+button.perigo:hover::before { background: var(--primaria-escura); border-color: var(--primaria-escura); }
+form + form button { margin-top: 8px; }
+.acesso button, .estreito form > button:last-child { width: calc(100% - 20px); padding: 12px 24px; }
+h1 .botao { margin: 0 0 0 auto; font-family: var(--corpo); font-size: 14.5px; letter-spacing: 0; }
+
+/* -------------------------------------------------------------------- mensagens */
+.erro { color: var(--primaria-clara); }
+.ok { color: var(--verde); }
+.aviso { color: var(--ambar); }
+p.erro, p.ok, p.aviso { background: var(--chapa); border: 1px solid var(--linha); border-left: 3px solid currentColor;
+  padding: 11px 14px; border-radius: 2px; }
+.cartao p.erro, .cartao p.ok, .cartao p.aviso { background: var(--asfalto); }
+
+/* ------------------------------------------------------------- início: páginas */
+.saudacao { position: relative; isolation: isolate; display: flex; justify-content: space-between; align-items: end;
+  gap: 20px; flex-wrap: wrap; padding: 8px 0 30px; }
+.saudacao::before { /* o mesmo feixe de linhas do login, discreto */
+  content: ""; position: absolute; z-index: -1; right: 18%; top: -36px; bottom: 0; width: 260px; opacity: .45;
+  background: repeating-linear-gradient(90deg, var(--primaria-escura) 0 1px, transparent 1px 13px);
+  transform: skewX(var(--inclinacao)); pointer-events: none; }
+.saudacao::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 72px; height: 4px; background: var(--primaria);
+  transform: skewX(var(--inclinacao)); transform-origin: left bottom; }
+.saudacao h1 { font-size: clamp(36px, 5vw, 56px); margin: 0 0 6px; }
+.servicos { display: flex; gap: 10px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.servicos li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--linha); color: var(--texto); }
+.servicos li::before { content: ""; width: 8px; height: 8px; transform: skewX(var(--inclinacao)); background: currentColor; }
+.servicos li.ok::before { background: var(--verde); }
+.servicos li.erro { color: var(--primaria-clara); }
+.grupo { display: grid; grid-template-columns: 200px 1fr; gap: 24px; padding: 26px 0; border-top: 1px solid var(--linha); }
+.grupo h2 { margin: 0; font-size: 24px; }
+/* Grade de linhas finas: a grade desenha topo/esquerda e cada página direita/baixo (célula vazia fica sem linha). */
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  border-top: 1px solid var(--linha); border-left: 1px solid var(--linha); }
+.modulo { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 18px 20px 20px; min-height: 104px;
+  border-right: 1px solid var(--linha); border-bottom: 1px solid var(--linha);
+  background: var(--asfalto); text-decoration: none; color: var(--texto); transition: background-color .15s; overflow: hidden; }
+.modulo b { font-family: var(--display); font-weight: 600; font-size: 18px; line-height: 1.2; }
+.modulo span { color: var(--fraco); font-size: 13.5px; line-height: 1.4; }
+.modulo::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primaria);
+  transform: scaleY(0); transform-origin: top; transition: transform .2s; }
+.modulo:hover, .modulo:focus-visible { background: var(--chapa); color: var(--texto); }
+.modulo:hover::before, .modulo:focus-visible::before { transform: scaleY(1); }
+.modulo:focus-visible { outline-offset: -2px; }
+
+/* ----------------------------------------------------------------------- tabelas */
+table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+th { color: var(--fraco); font-weight: 600; font-size: 12.5px; border-bottom-color: var(--linha-forte); }
+tr:hover td { background: var(--chapa); }
+.cartao tr:hover td { background: var(--chapa-2); }
+td a { text-decoration: none; font-weight: 600; }
+td a:hover { text-decoration: underline; }
+table.compacta { font-size: 12.5px; }
+table.compacta td, table.compacta th { padding: 6px 9px; }
+tr.apagado td { color: var(--fraco); }
+tr.alerta td { color: var(--ambar); }
+
+/* --------------------------------------------------------------------- diversos */
+.permissoes { columns: 2 300px; column-gap: 28px; margin: 10px 0; }
+.permissoes label.linha { break-inside: avoid; }
+.senha, code { font-family: Consolas, monospace; background: var(--asfalto); border: 1px solid var(--linha);
+  padding: 3px 8px; border-radius: 2px; font-size: 16px; }
+.qr { background: #fff; padding: 6px; margin: 10px 0; }
+.filtros { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
+.filtros label { margin: 0; min-width: 170px; }
+.filtros button { margin-top: 0; }
+ol { padding-left: 20px; }
+ol li { margin: 8px 0; }
+
+/* -------------------------------------------------------------------- telas menores */
+@media (max-width: 900px) {
+  .palco { grid-template-columns: 1fr; gap: 28px; max-width: 460px; }
+  main.centro { align-items: flex-start; }
+  main.centro::before { left: -30%; width: 120%; top: -40%; bottom: auto; height: 62%; transform: none; }
+  main.centro::after { display: none; }
+  .chamada .titulo-portal { font-size: clamp(56px, 18vw, 96px); }
+  .grupo { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+  main.entrada::before { animation: none; }
+}
+@media (max-width: 700px) {
+  main { padding: 24px 16px 36px; }
+  .topo { padding: 0 16px; gap: 0 16px; }
+  .topo::after { left: 16px; }
+  .topo nav { order: 3; width: 100%; flex: none; overflow-x: auto; flex-wrap: nowrap; margin: 0 -12px;
+    scrollbar-width: none; }
+  .topo nav a { padding: 12px; white-space: nowrap; }
+  .topo nav a.ativo::after { bottom: 4px; }
+  .quem { margin-left: auto; }
+  .quem a:first-child small { display: none; }
+  .duas { grid-template-columns: 1fr; }
+  table { display: block; overflow-x: auto; }
+  .acesso { padding: 26px 20px 22px; }
+  main.centro { padding: 28px 16px; }
+}
+
+/* 27/11: abrir no celular (Início) */
+.celular-corpo { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.celular-corpo .qr { width: 150px; height: 150px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.celular-corpo div { flex: 1; min-width: 240px; }
+.celular-corpo ul { margin: 6px 0 0; padding-left: 18px; }
+.celular-corpo li { margin: 4px 0; }
+
+/* Portfólio: caixa com os logins de demonstração na tela de entrada */
+.demo-acesso { margin-top: 18px; padding: 12px 14px; border: 1px dashed var(--primaria-clara); border-radius: 8px; font-size: 13.5px; }
+.demo-acesso p { margin: 6px 0; } .demo-acesso ul { margin: 6px 0 0; padding-left: 18px; } .demo-acesso li { margin: 3px 0; }
+.demo-acesso code { font-size: 12.5px; }

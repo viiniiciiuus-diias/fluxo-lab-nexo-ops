@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block titulo %}Minha segurança{% endblock %}
+{% block corpo %}
+<h1>Minha segurança</h1>
+<div class="duas">
+<section class="cartao">
+  <h2>Senha</h2>
+  <p><a class="botao" href="/trocar-senha">Trocar minha senha</a></p>
+  <h2>Verificação em 2 etapas</h2>
+  {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+  {% if tem_2fa %}
+    <p class="ok">Ligada. Para entrar, além da senha, é pedido o código do celular.</p>
+    <form method="post" action="/seguranca">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="desligar">
+      <label>Senha atual <input name="senha" type="password" required></label>
+      <button class="perigo" type="submit">Desligar</button>
+    </form>
+  {% else %}
+    <p>Recomendado, principalmente para administrador. Use um aplicativo autenticador gratuito
+    (Google Authenticator, Microsoft Authenticator...). Com ele, só a senha não basta para entrar.</p>
+    <ol>
+      <li>No aplicativo, adicione uma conta lendo o QR code<br><img class="qr" src="{{ qr }}" alt="QR code"><br>
+      ou digite a chave: <code>{{ segredo }}</code></li>
+      <li>Digite abaixo o código que aparecer e sua senha.</li>
+    </ol>
+    <form method="post" action="/seguranca">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="ligar">
+      <input type="hidden" name="segredo" value="{{ segredo }}">
+      <label>Código do aplicativo <input name="codigo" inputmode="numeric" required maxlength="8"></label>
+      <label>Senha atual <input name="senha" type="password" required></label>
+      <button type="submit">Ligar</button>
+    </form>
+  {% endif %}
+</section>
+<section class="cartao">
+  <h2>Minhas sessões abertas</h2>
+  <table>
+    <tr><th>Desde</th><th>Último uso</th><th>Computador</th></tr>
+    {% for s in sessoes %}
+    <tr><td>{{ s.criada_em.replace('T', ' ') }}</td><td>{{ s.ultimo_uso.replace('T', ' ') }}</td>
+    <td>{{ s.ip }}{% if s.id == sessao_id %} <b>(esta)</b>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="nota">Trocar a senha encerra as outras sessões.</p>
+</section>
+</div>
+{% endblock %}

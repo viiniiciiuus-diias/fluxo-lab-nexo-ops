@@ -1,0 +1,40 @@
+# Ambiente virtual
+venv/
+.venv/
+
+# Cache do Python
+__pycache__/
+*.pyc
+
+# Banco de dados
+*.db
+*.sqlite
+
+# Excel
+*.xlsx
+
+# Arquivos temporários
+*.log
+
+# Configurações locais
+.env
+
+# Saídas
+output/
+
+# VS Code
+.vscode/
+
+# Dados reais nunca entram no Git (seguranca, 05/11/2026)
+data/
+*.bundle
+*.xls
+*.xlsm
+*.csv
+*.xml
+*.pdf
+*.zip
+*.sqlite3
+.env.*
+.streamlit/secrets.toml
+.pytest_cache/

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}{{ u.login }}{% endblock %}
+{% block corpo %}
+<h1>{{ u.nome }} <small>{{ u.login }}</small></h1>
+{% if aviso %}<p class="ok">{{ aviso }}</p>{% endif %}
+{% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+{% if provisoria %}<p class="ok">Nova senha provisória (aparece só agora): <span class="senha">{{ provisoria }}</span><br>As sessões abertas desse usuário foram encerradas.</p>{% endif %}
+<div class="duas">
+<section class="cartao">
+  <form method="post" action="/admin/usuarios/{{ u.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="salvar">
+    <label>Nome <input name="nome" value="{{ u.nome }}" maxlength="80"></label>
+    <label>Perfil <select name="perfil_id">{% for p in perfis %}<option value="{{ p.id }}" {{ 'selected' if p.id == u.perfil_id }}>{{ p.nome }}</option>{% endfor %}</select></label>
+    <label class="linha"><input type="checkbox" name="ativo" {{ 'checked' if u.ativo }}> Ativo (desmarcado = não entra mais; nada é apagado)</label>
+    <h3>Liberações extras (além do perfil)</h3>
+    <p class="nota">Para dar a uma pessoa algo que o perfil dela não tem, sem mudar o perfil de todo mundo.</p>
+    <div class="permissoes">
+    {% for x in todas %}
+      <label class="linha {{ 'herdada' if x in do_perfil }}"><input type="checkbox" name="extra" value="{{ x }}" {{ 'checked' if x in extras }} {{ 'disabled' if x in do_perfil }}> {{ ROTULOS[x] }}{% if x in do_perfil %} <small>(já vem do perfil)</small>{% endif %}</label>
+    {% endfor %}
+    </div>
+    <button type="submit">Salvar</button>
+  </form>
+</section>
+<section class="cartao">
+  <h2>Ações</h2>
+  {% if u.bloqueado_ate and u.bloqueado_ate > agora %}
+  <form method="post" action="/admin/usuarios/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="desbloquear"><button type="submit">Desbloquear (bloqueado até {{ u.bloqueado_ate.replace('T', ' ') }})</button></form>
+  {% endif %}
+  <form method="post" action="/admin/usuarios/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="redefinir_senha"><button type="submit">Redefinir senha (gera provisória)</button></form>
+  <form method="post" action="/admin/usuarios/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="encerrar_sessoes"><button type="submit">Encerrar sessões abertas</button></form>
+  {% if u.totp_segredo %}
+  <form method="post" action="/admin/usuarios/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="acao" value="desligar_2fa"><button class="perigo" type="submit">Desligar 2 etapas (celular perdido)</button></form>
+  {% endif %}
+  <p class="nota">Criado em {{ u.criado_em.replace('T', ' ') }} por {{ u.criado_por }} · senha trocada em {{ (u.senha_trocada_em or '—').replace('T', ' ') }}</p>
+  <h2>Últimos registros</h2>
+  <table class="compacta">
+  {% for l in ultimos %}<tr><td>{{ l.quando.replace('T', ' ') }}</td><td>{{ EVENTOS.get(l.evento, l.evento) }}</td><td>{{ l.detalhe }}</td><td>{{ l.ip }}</td></tr>{% endfor %}
+  </table>
+  <p><a href="/admin/registro?usuario={{ u.login }}">Ver tudo</a></p>
+</section>
+</div>
+{% endblock %}

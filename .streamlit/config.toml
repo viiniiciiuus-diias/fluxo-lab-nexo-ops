@@ -1,0 +1,44 @@
+# Tema Lumora (23/11/2026): o mesmo visual do Portal Lumora. Portfólio: paleta verde-azulada e fonte do sistema.
+# Cores dos gráficos: mesma paleta de utils/visual.py (conferida para daltonismo).
+# 25/11 (usuário): tema claro e escuro. A escolha é da pessoa (fim do menu lateral, cookie cr_tema) e o
+# utils/visual.py garante que o padrão continua o escuro. As cores dos dois ficam aqui.
+[theme]
+primaryColor = "#0b7f78"
+baseRadius = "small"
+font = "Segoe UI, Roboto, Helvetica Neue, sans-serif"
+headingFont = "Segoe UI, Roboto, Helvetica Neue, sans-serif"
+chartCategoricalColors = ["#14a89e", "#9085e9", "#c98500", "#d55181", "#3987e5", "#d95926", "#a3b33a", "#8d6e63"]
+
+[theme.dark]
+backgroundColor = "#0c0e13"
+secondaryBackgroundColor = "#151922"
+textColor = "#f2f3f5"
+linkColor = "#3fd3c4"
+borderColor = "#2a303c"
+
+[theme.dark.sidebar]
+backgroundColor = "#0f1218"
+secondaryBackgroundColor = "#151922"
+
+[theme.light]
+backgroundColor = "#f6f7f9"
+secondaryBackgroundColor = "#e9ecf1"
+textColor = "#1b1f27"
+linkColor = "#085e59"
+borderColor = "#d5d9e0"
+
+[theme.light.sidebar]
+backgroundColor = "#eef0f4"
+secondaryBackgroundColor = "#e2e6ec"
+
+# Segurança (05/11/2026)
+[server]
+maxUploadSize = 50          # MB: só XMLs no upload
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false    # não envia estatísticas de uso para fora
+
+[client]
+showErrorDetails = "type"   # erro na tela sem caminhos/dados internos
+toolbarMode = "viewer"      # sem botão Deploy/menu de desenvolvedor (23/11)

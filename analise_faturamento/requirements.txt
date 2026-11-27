@@ -1,0 +1,15 @@
+pandas
+openpyxl
+streamlit>=1.66.1
+plotly
+lxml
+reportlab
+pytest
+pdfplumber
+pymupdf>=1.27.2.3   # DANFEs da Fitora (10/11): muito mais rapido que o pdfplumber
+# versoes minimas sem vulnerabilidades conhecidas (pip-audit, 05/11/2026)
+pillow>=13.0.0
+certifi>=2026.10.18
+urllib3>=2.8.0
+defusedxml>=0.7.1
+playwright>=1.64

@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block titulo %}Mapa do estoque{% endblock %}
+{% block cabeca %}
+<link rel="stylesheet" href="/static/estoque/mapa.css">
+<script type="module" src="/static/estoque/mapa.js"></script>
+{% endblock %}
+{% block classe %}est{% endblock %}
+{% block corpo %}
+<div id="est" class="est-app" data-csrf="{{ csrf }}" data-editar="{{ '1' if pode_editar else '' }}"
+     data-encerrar="{{ '1' if pode_encerrar else '' }}">
+  <section class="est-cena" id="cena" aria-label="Mapa 3D do armazém">
+    <div class="est-carregando" id="carregando">Carregando o mapa…</div>
+    <div class="est-botoes">
+      <button type="button" id="vGeral">Visão geral</button>
+      <button type="button" id="vTopo">De cima</button>
+      <button type="button" id="recarregar" title="Ler de novo a planilha e as edições">Atualizar</button>
+      <button type="button" id="tirarSel" class="est-tirar" hidden title="Deixar o mapa sem posição escolhida">✕ Tirar seleção</button>
+    </div>
+    <div class="est-dica" id="dica" hidden></div>
+    <p class="est-ajuda">arrastar: girar · dois dedos ou botão direito: mover · pinça ou roda: zoom · toque/clique: detalhes</p>
+  </section>
+
+  <aside class="est-painel">
+    <header class="est-cab">
+      <h1>Mapa do estoque</h1>
+      <p class="est-sub" id="origem"></p>
+    </header>
+
+    <div class="est-kpis">
+      <div><b id="kOcup">–</b><span>ocupadas</span></div>
+      <div><b id="kVaz">–</b><span>vazias</span></div>
+      <div><b id="kMist">–</b><span>misturadas</span></div>
+      <div><b id="kRec">–</b><span>recontar</span></div>
+    </div>
+
+    <nav class="est-abas" aria-label="Modo do mapa">
+      <button type="button" data-modo="ocupacao" class="ativa">Ocupação</button>
+      <button type="button" data-modo="busca">Buscar</button>
+      <button type="button" data-modo="validade">Validade</button>
+      <button type="button" data-modo="controle">Controle</button>
+    </nav>
+
+    <div class="est-bloco est-ir">
+      <h2>Editar uma posição</h2>
+      <p class="est-fraco">Escolha a posição de um destes jeitos: clique num bloco do mapa, use o botão
+        <b>Editar</b> de um item nas listas das abas, ou escolha o endereço aqui.</p>
+      <div class="est-trio">
+        <div><label for="irRua">Rua</label><select id="irRua"></select></div>
+        <div><label for="irPredio">Prédio</label><select id="irPredio"></select></div>
+        <div><label for="irNivel">Nível</label><select id="irNivel"></select></div>
+      </div>
+      <button type="button" class="est-botao" id="irAbrir">Abrir a posição</button>
+    </div>
+
+    <div class="est-bloco" data-ctl="ocupacao">
+      <h2>Cor de cada posição</h2>
+      <div class="est-legenda">
+        <span><i class="c-vazio"></i>vazia</span><span><i class="c-verde"></i>1 produto</span>
+        <span><i class="c-ambar"></i>2–3 produtos</span><span><i class="c-vermelho"></i>4 ou mais</span>
+      </div>
+    </div>
+
+    <div class="est-bloco" data-ctl="busca" hidden>
+      <h2>Produto, sabor, marca ou ID</h2>
+      <input id="busca" type="search" list="sugestoes" placeholder="ex.: creatina, max protein, morango…" autocomplete="off">
+      <datalist id="sugestoes"></datalist>
+      <div class="est-legenda"><span><i class="c-ciano"></i>onde está</span></div>
+    </div>
+
+    <div class="est-bloco" data-ctl="validade" hidden>
+      <h2>Vence em até</h2>
+      <select id="dias">
+        <option value="30">30 dias</option><option value="60">60 dias</option>
+        <option value="90" selected>90 dias</option><option value="180">180 dias</option><option value="365">1 ano</option>
+      </select>
+      <label class="est-chk"><input type="checkbox" id="semVal"> mostrar itens sem validade cadastrada</label>
+      <div class="est-legenda">
+        <span><i class="c-vermelho"></i>vencido</span><span><i class="c-ambar"></i>vence no período</span>
+        <span><i class="c-roxo"></i>sem validade</span>
+      </div>
+    </div>
+
+    <div class="est-bloco" data-ctl="controle" hidden>
+      <h2>Controle</h2>
+      <div class="est-legenda">
+        <span><i class="c-roxo"></i>recontar</span><span><i class="c-ambar"></i>conferir com a planilha</span>
+        <span><i class="c-ciano"></i>editada no portal</span>
+      </div>
+      <div class="est-acoes">
+        <a class="est-botao" href="/estoque/excel">Baixar Excel atualizado</a>
+        {% if pode_encerrar %}<button type="button" class="est-botao" id="encerrar">Planilha atualizada: encerrar edições</button>{% endif %}
+      </div>
+    </div>
+
+    <div class="est-bloco">
+      <h2 id="resTitulo">Ocupação por rua</h2>
+      <div id="resCorpo"></div>
+    </div>
+
+    <div class="est-bloco" id="detalhe">
+      <h2>Posição selecionada</h2>
+      <p class="est-fraco">Nenhuma posição escolhida. Clique num bloco do mapa, no botão Editar de um item das listas
+        ou escolha o endereço em "Editar uma posição".</p>
+    </div>
+
+    <div class="est-bloco">
+      <h2>Avisos da planilha</h2>
+      <div id="avisos"></div>
+    </div>
+  </aside>
+</div>
+
+<dialog id="editor" class="est-editor">
+  <form method="dialog" id="editorForm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 id="editorTitulo"></h2>
+    <p class="est-fraco" id="editorSub"></p>
+    <div id="editorCampos"></div>
+    <p class="est-erro" id="editorErro" hidden></p>
+    <div class="est-editor-botoes">
+      <button type="button" class="est-botao est-sec" id="editorCancelar">Cancelar</button>
+      <button type="submit" class="est-botao est-pri" id="editorOk">Salvar</button>
+    </div>
+  </form>
+</dialog>
+<div class="est-toast" id="toast" role="status" hidden></div>
+{% endblock %}

@@ -1,0 +1,22 @@
+# Publicação do PORTAL de demonstração no Render (plano gratuito). Os painéis vão no Streamlit Community Cloud.
+# Depois de publicar os painéis, troque as duas URLs abaixo pelas deles.
+services:
+  - type: web
+    name: portal-lumora-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python demo/gerar_dados.py && cd portal && python -m servidor.app
+    envVars:
+      - key: CR_DEMO
+        value: "1"
+      - key: CR_DEMO_HTTPS
+        value: "1"
+      - key: CR_PORTAL_HOST
+        value: 0.0.0.0
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: CR_URL_FATURAMENTO
+        value: https://SEU-PAINEL-FATURAMENTO.streamlit.app/
+      - key: CR_URL_FRETES
+        value: https://SEU-PAINEL-FRETES.streamlit.app/

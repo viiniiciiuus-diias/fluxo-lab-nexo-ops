@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Usuários{% endblock %}
+{% block corpo %}
+<h1>Usuários <a class="botao" href="/admin/usuarios/novo">+ Novo usuário</a></h1>
+<table>
+  <tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Situação</th><th>2 etapas</th><th>Último acesso</th><th>Sessões</th></tr>
+  {% for u in usuarios %}
+  <tr class="{{ '' if u.ativo else 'apagado' }}">
+    <td><a href="/admin/usuarios/{{ u.id }}">{{ u.login }}</a></td><td>{{ u.nome }}</td><td>{{ u.perfil }}</td>
+    <td>{% if not u.ativo %}desligado{% elif u.bloqueado_ate and u.bloqueado_ate > agora %}<span class="erro">bloqueado</span>{% elif u.trocar_senha %}senha provisória{% else %}ativo{% endif %}</td>
+    <td>{{ 'sim' if u.totp_segredo else '—' }}</td>
+    <td>{{ (u.ultimo_acesso or '—').replace('T', ' ') }}</td><td>{{ u.sessoes }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

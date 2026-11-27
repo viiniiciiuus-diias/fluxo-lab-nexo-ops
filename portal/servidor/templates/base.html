@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="{{ tema }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="{{ '#f6f7f9' if tema == 'claro' else '#0c0e13' }}">
+<title>{% if homologacao %}[HOMOLOGAÇÃO] {% endif %}{% block titulo %}Portal{% endblock %} · Portal Lumora</title>
+<link rel="stylesheet" href="/static/portal.css">
+{% block cabeca %}{% endblock %}
+</head>
+<body{% if homologacao %} class="homologacao"{% endif %}>
+{% if homologacao %}<div class="faixa-homologacao" role="note"><b>HOMOLOGAÇÃO</b> – dados de teste. Nada aqui vale para a produção.</div>{% endif %}
+{% if sessao and sessao.etapa == 'ok' %}
+{% set atual = request.path %}
+{% macro item(href, texto) -%}
+<a href="{{ href }}"{% if atual == href or (href != '/' and atual.startswith(href)) %} class="ativo" aria-current="page"{% endif %}>{{ texto }}</a>
+{%- endmacro %}
+<header class="topo">
+  <a class="marca" href="/" aria-label="Portal Lumora, início"><img src="/static/logo-lumora.svg" alt="Lumora" width="107" height="32"></a>
+  <nav aria-label="Principal">
+    {{ item('/', 'Início') }}
+    {% if 'admin' in sessao.permissoes %}
+    {{ item('/admin/usuarios', 'Usuários') }}
+    {{ item('/admin/perfis', 'Perfis') }}
+    {{ item('/admin/registro', 'Registro de acesso') }}
+    {{ item('/admin/sessoes', 'Sessões') }}
+    {% endif %}
+  </nav>
+  <div class="quem">
+    <a href="/seguranca" title="Senha e verificação em 2 etapas">{{ sessao.nome }} <small>{{ sessao.perfil }}</small></a>
+    <a class="sair" href="/sair">Sair</a>
+  </div>
+</header>
+{% endif %}
+<main class="{% block classe %}{% endblock %}">
+{% block corpo %}{% endblock %}
+</main>
+<footer>{% if homologacao %}Homologação: só neste computador, cópia dos bancos. Cada acesso fica registrado (na cópia).{% elif demo %}Demonstração com dados fictícios (portfólio). Cada acesso fica registrado, como no sistema real.{% else %}Conexão criptografada (HTTPS). Cada acesso fica registrado.{% endif %}
+  · <a href="/tema/{{ 'escuro' if tema == 'claro' else 'claro' }}">{{ 'Tema escuro' if tema == 'claro' else 'Tema claro' }}</a></footer>
+</body>
+</html>

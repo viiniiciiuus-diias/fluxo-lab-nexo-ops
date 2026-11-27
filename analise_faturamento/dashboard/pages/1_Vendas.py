@@ -1,0 +1,19 @@
+import streamlit as st
+
+from utils.recarga import recarregar_modulos_alterados
+recarregar_modulos_alterados()  # usa o código novo sem precisar reabrir o dashboard
+from utils.portal import exigir_acesso  # noqa: E402
+exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
+
+from utils.auth import require_login
+from utils.data_loader import carregar_dados
+from utils.filters import aplicar_filtros
+from utils.operation_pages import render_operacao_page
+
+
+require_login("vendas")
+
+notas, itens, _, _ = carregar_dados()
+notas, itens, _ = aplicar_filtros(notas, itens)
+
+render_operacao_page("Vendas", "VENDA", "Faturamento", notas, itens, mostrar_total=True)

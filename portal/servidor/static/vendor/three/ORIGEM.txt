@@ -1,0 +1,12 @@
+three.js 0.160.0 (licença MIT, arquivo LICENSE).
+Origem: https://registry.npmjs.org/three/-/three-0.160.0.tgz
+SHA-512 do pacote conferido com o registro do npm em 26/11/2026:
+  sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+GCw14LB+uDhng==
+Arquivos: build/three.module.min.js e examples/jsm/controls/OrbitControls.js.
+Única mudança: no OrbitControls.js, "from 'three'" virou "from './three.module.min.js'"
+(o portal não usa importmap: a política de segurança CSP bloqueia script embutido na página).
+
+SHA-256 dos arquivos guardados:
+  3e690ac7d180b0aadf0891bea39eec643e29e2d3e75c99b18689518665f69ba6 *three.module.min.js
+  099a8f4e3670a9b7299b596fac4dbdce21d5b8ac743b25ff73045882c6d06cf3 *OrbitControls.js
+  852e0e8699169bf9f6fdc6bda3e682d078dcbc738b5d33e74df594721bff271d *LICENSE

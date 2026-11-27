@@ -1,0 +1,20 @@
+# Códigos de condição de pagamento do Protheus que NÃO geram boleto.
+# Informados pelo usuário em 05/11/2026 ("até o momento são esses códigos").
+# Um código por linha; linhas com # são comentário. O painel "Saúde dos dados"
+# lê este arquivo a cada atualização: para incluir um código, é só acrescentar.
+035
+037
+038
+041
+046
+047
+048
+071
+072
+075
+088
+126
+139
+140
+180
+186

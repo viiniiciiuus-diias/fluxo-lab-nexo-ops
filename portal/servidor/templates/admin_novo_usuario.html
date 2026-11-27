@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block titulo %}Novo usuário{% endblock %}
+{% block corpo %}
+<section class="cartao estreito">
+  <h1>Novo usuário</h1>
+  {% if criado %}
+    <p class="ok">Usuário <b>{{ criado.login }}</b> criado.</p>
+    <p>Senha provisória (aparece só agora; entregue pessoalmente, não por e-mail ou WhatsApp):</p>
+    <p class="senha">{{ criado.senha }}</p>
+    <p class="nota">No primeiro acesso a pessoa cria a própria senha.</p>
+    <p><a class="botao" href="/admin/usuarios">Voltar</a></p>
+  {% else %}
+    {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+    <form method="post" action="/admin/usuarios/novo">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Usuário (login) <input name="login" required maxlength="40"></label>
+      <label>Nome <input name="nome" required maxlength="80"></label>
+      <label>Perfil <select name="perfil_id">{% for p in perfis %}<option value="{{ p.id }}" {{ 'selected' if p.nome == 'Consulta' }}>{{ p.nome }} — {{ p.descricao }}</option>{% endfor %}</select></label>
+      <button type="submit">Criar com senha provisória</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

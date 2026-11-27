@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Registro de acesso{% endblock %}
+{% block corpo %}
+<h1>Registro de acesso</h1>
+{% if quebra %}
+<p class="erro">ATENÇÃO: a linha {{ quebra }} do registro foi alterada ou removida fora do sistema (assinatura não confere).</p>
+{% else %}
+<p class="ok">Assinaturas conferidas: {{ conferidas }} linhas, nenhuma alteração fora do sistema.</p>
+{% endif %}
+<form class="filtros" method="get" action="/admin/registro">
+  <label>Usuário <select name="usuario"><option value="">todos</option>{% for x in usuarios %}<option {{ 'selected' if x == usuario }}>{{ x }}</option>{% endfor %}</select></label>
+  <label>Evento <select name="evento"><option value="">todos</option>{% for k, v in EVENTOS.items() %}<option value="{{ k }}" {{ 'selected' if k == evento }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Dia <input type="date" name="dia" value="{{ dia }}"></label>
+  <button type="submit">Filtrar</button>
+  <button type="submit" name="csv" value="1">Baixar CSV</button>
+</form>
+<table class="compacta">
+  <tr><th>Quando</th><th>Evento</th><th>Usuário</th><th>Computador</th><th>Detalhe</th></tr>
+  {% for l in linhas %}
+  <tr class="{{ 'alerta' if l.evento in ('login_falhou', 'login_bloqueado', 'login_ip_bloqueado', 'acesso_negado', '2fa_falhou', 'login_inativo') }}">
+  <td>{{ l.quando.replace('T', ' ') }}</td><td>{{ EVENTOS.get(l.evento, l.evento) }}</td><td>{{ l.usuario }}</td><td>{{ l.ip }}</td><td>{{ l.detalhe }}</td></tr>
+  {% endfor %}
+</table>
+<p class="nota">Mostra até 500 linhas (as mais recentes). Nada é apagado do registro.</p>
+{% endblock %}

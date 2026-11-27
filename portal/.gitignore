@@ -1,0 +1,11 @@
+venv/
+data/
+logs/
+certificado/
+bin/caddy.exe
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+*.chave
+*.log

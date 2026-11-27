@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titulo %}Sessões abertas{% endblock %}
+{% block corpo %}
+<h1>Sessões abertas</h1>
+<table>
+  <tr><th>Usuário</th><th>Desde</th><th>Último uso</th><th>Computador</th><th>Última página</th><th>Etapa</th></tr>
+  {% for s in sessoes %}
+  <tr><td><a href="/admin/usuarios/{{ s.usuario_id }}">{{ s.login }}</a></td><td>{{ s.criada_em.replace('T', ' ') }}</td>
+  <td>{{ s.ultimo_uso.replace('T', ' ') }}</td><td>{{ s.ip }}</td><td>{{ s.ultima_pagina or '—' }}</td><td>{{ s.etapa }}</td></tr>
+  {% else %}<tr><td colspan="6">Nenhuma.</td></tr>{% endfor %}
+</table>
+<p class="nota">Sessão parada por 30 minutos expira sozinha (continua aqui até a próxima tentativa de uso). Para encerrar, abra o usuário.</p>
+{% endblock %}
