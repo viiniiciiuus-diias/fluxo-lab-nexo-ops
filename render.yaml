@@ -6,7 +6,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: python demo/gerar_dados.py && cd portal && python -m servidor.app
+    startCommand: python demo/gerar_dados.py --so-portal && cd portal && python -m servidor.app
     envVars:
       - key: CR_DEMO
         value: "1"

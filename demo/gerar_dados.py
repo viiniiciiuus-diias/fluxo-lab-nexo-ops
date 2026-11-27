@@ -1013,7 +1013,17 @@ def main(argv=None):
     global CLIENTES
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--refazer", action="store_true", help="apaga os dados da demonstração e gera de novo")
+    ap.add_argument("--so-portal", action="store_true",
+                    help="só o que o portal usa (usuários e planilha do estoque): para publicar o portal sozinho")
     args = ap.parse_args(argv)
+    if args.so_portal:
+        os.environ["CR_PLANILHA_ESTOQUE"] = str(ESTOQUE_PLANILHA)
+        if not DB_PORTAL.exists() or args.refazer:
+            planilha_estoque()
+            _caminhos_python()
+            dados_portal()
+        print("Portal de demonstração pronto.", flush=True)
+        return
     if DB_FATURAMENTO.exists() and DB_COTACOES.exists() and DB_PORTAL.exists() and not args.refazer:
         print("Dados de demonstração já existem (use --refazer para gerar de novo).")
         return
