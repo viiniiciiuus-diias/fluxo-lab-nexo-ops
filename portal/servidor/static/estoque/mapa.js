@@ -53,6 +53,7 @@ function lerCores() {
 const cenaEl = $("cena");
 let renderer, scene, camera, controls, blocos;
 let alvos, selCaixa, selPino, selRotulo, hoverCaixa;   // 26/11: mira do mouse e marcadores
+let estrutura = null;          // 30/11: estantes e placas por rua, para esconder as outras ruas no filtro
 const CEL = 1.1, ALT = 1.0, GAP_RUA = 4.2;
 const xRua = (r) => (r - 1) * GAP_RUA - ((NR - 1) * GAP_RUA) / 2;
 const zPred = (p) => (p - 1) * CEL - ((NP - 1) * CEL) / 2;
@@ -100,6 +101,10 @@ function montarCena() {
     m.makeTranslation(xRua(r), -0.5, 0); chao.setMatrixAt(r - 1, m);
   }
   scene.add(montante, travessa, chao);
+  // 30/11 (usuário): com uma rua escolhida, as estantes das outras ruas atrapalham (linhas cinza na frente). Guarda as
+  // posições originais de cada peça (uma faixa de índices por rua) para esconder/mostrar sem refazer a cena.
+  estrutura = { partes: [[montante, (NP + 1) * 2], [travessa, NN * 2], [chao, 1]], rotulosRua: {}, rotulosPredio: [] };
+  estrutura.originais = estrutura.partes.map(([malha]) => malha.instanceMatrix.array.slice());
 
   blocos = new THREE.InstancedMesh(new THREE.BoxGeometry(0.92, 0.82, 0.96),
     new THREE.MeshStandardMaterial({ roughness: 0.55 }), NR * NP * NN);
@@ -140,10 +145,12 @@ function montarCena() {
 
   for (let r = 1; r <= NR; r++) {
     const s = rotulo(`RUA ${r}`, COR.marca); s.position.set(xRua(r), NN * ALT + 0.9, zPred(NP) + 1.8); scene.add(s);
+    estrutura.rotulosRua[r] = s;
   }
   for (const p of [1, 8, 16, 24, 32]) {
     for (const x of [xRua(1) - 2.1, xRua(NR) + 2.1]) {
       const s = rotulo(`P${p}`, COR.texto); s.scale.set(1.5, 0.56, 1); s.position.set(x, -0.2, zPred(p)); scene.add(s);
+      estrutura.rotulosPredio.push({ s, xOriginal: x, lado: x < 0 ? -1 : 1 });
     }
   }
 
@@ -765,9 +772,26 @@ $("busca").addEventListener("input", (e) => { termo = e.target.value.trim(); apl
 $("dias").addEventListener("change", (e) => { limiteDias = +e.target.value; aplicar(); });
 $("semVal").addEventListener("change", (e) => { mostrarSemVal = e.target.checked; aplicar(); });
 $("vGeral").addEventListener("click", visaoGeral);
+// 30/11: só a estrutura da rua escolhida fica (r = 0: todas). As placas de prédio vão para os lados dessa rua.
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function mostrarEstrutura(r) {
+  if (!estrutura) return;
+  estrutura.partes.forEach(([malha, porRua], k) => {
+    const orig = estrutura.originais[k], arr = malha.instanceMatrix.array;
+    for (let rua = 1; rua <= NR; rua++) for (let j = 0; j < porRua; j++) {
+      const i = (rua - 1) * porRua + j;
+      if (r && rua !== r) malha.setMatrixAt(i, ZERO);
+      else arr.set(orig.subarray(i * 16, i * 16 + 16), i * 16);
+    }
+    malha.instanceMatrix.needsUpdate = true;
+  });
+  for (const [rua, s] of Object.entries(estrutura.rotulosRua)) s.visible = !r || +rua === r;
+  for (const { s, xOriginal, lado } of estrutura.rotulosPredio) s.position.x = r ? xRua(r) + lado * 2.1 : xOriginal;
+}
 function filtrarRua(r) {
   ruaFiltro = r;
   $("filtroRua").value = String(r);
+  mostrarEstrutura(r);
   aplicar();
   if (r) focar(new THREE.Vector3(xRua(r), NN * ALT / 2, 0), 30, new THREE.Vector3(1.4, 0.7, 0.35)); else visaoGeral();
 }
