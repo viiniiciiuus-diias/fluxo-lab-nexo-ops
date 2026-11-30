@@ -1,6 +1,6 @@
 import re
 
-from conftest import HOST, SENHA_ADMIN, entrar, get, post
+from conftest import HOST, SENHA_ADMIN, csrf_de, entrar, get, post
 
 from servidor import banco, config, contas, registro, senhas, totp
 
@@ -73,7 +73,8 @@ def test_senha_errada_mensagem_generica_e_bloqueio(cliente, app):
 def test_post_sem_csrf_ou_de_outro_site_e_recusado(cliente):
     r = cliente.post("/entrar", base_url=f"https://{HOST}", headers={"Origin": f"https://{HOST}"},
                      data={"login": "chefe", "senha": SENHA_ADMIN})
-    assert r.status_code == 403
+    # 27/11: sem o código do formulário o login continua recusado, mas volta para a tela de login (não "Sem permissão")
+    assert r.status_code == 400 and "cr_sessao" not in " ".join(r.headers.getlist("Set-Cookie"))
     get(cliente, "/entrar")
     r = cliente.post("/entrar", base_url=f"https://{HOST}", headers={"Origin": "https://malicioso.test"},
                      data={"login": "chefe", "senha": SENHA_ADMIN})
@@ -302,3 +303,47 @@ def test_inicio_mostra_como_abrir_no_celular(cliente, monkeypatch):
     monkeypatch.setattr(config, "HOMOLOGACAO", False)
     monkeypatch.setattr(config, "ips_da_rede", lambda: [])
     assert "Abrir no celular" not in get(cliente, "/").get_data(as_text=True)
+
+
+def test_manter_conectado_nao_sai_em_30_min(app):
+    """30/11 (usuário): celular do estoque com "Manter conectado" fica logado parado até as 12 h; sem marcar, sai em 30 min."""
+    from datetime import datetime, timedelta
+    from servidor import banco, contas
+    conn = banco.conectar(app.config["CAMINHO_BANCO"])
+    _, comum = contas.entrar(conn, "chefe", SENHA_ADMIN, "1.1.1.1")
+    _, manter = contas.entrar(conn, "chefe", SENHA_ADMIN, "1.1.1.1", manter=True)
+    velho = (datetime.now() - timedelta(minutes=45)).isoformat(timespec="seconds")
+    conn.execute("UPDATE sessoes SET ultimo_uso = ?", (velho,))
+    assert contas.sessao(conn, comum) is None
+    assert contas.sessao(conn, manter) is not None
+    muito_velho = (datetime.now() - timedelta(hours=13)).isoformat(timespec="seconds")
+    conn.execute("UPDATE sessoes SET criada_em = ? WHERE encerrada_em IS NULL", (muito_velho,))
+    assert contas.sessao(conn, manter) is None                       # 12 h no total continua valendo
+    conn.close()
+
+
+def test_login_com_manter_conectado(cliente):
+    r = get(cliente, "/entrar")
+    assert 'name="manter"' in r.get_data(as_text=True)
+    r = cliente.post("/entrar", base_url=f"https://{HOST}", headers={"Origin": f"https://{HOST}"},
+                     data={"csrf": csrf_de(r), "login": "chefe", "senha": SENHA_ADMIN, "manter": "1"})
+    assert r.status_code == 302
+
+
+def test_banco_v2_ganha_manter_conectado_com_backup(tmp_path):
+    import sqlite3
+    from servidor import banco
+    caminho = tmp_path / "v2.db"
+    conn = banco.conectar(caminho)
+    conn.close()
+    # banco de antes de 30/11: tabela sessoes sem a coluna manter
+    velho = sqlite3.connect(caminho)
+    velho.executescript("""ALTER TABLE sessoes RENAME TO s_old;
+        CREATE TABLE sessoes AS SELECT id, token_hash, usuario_id, csrf, ip, navegador, etapa, criada_em, ultimo_uso,
+        ultima_pagina, encerrada_em, motivo_fim FROM s_old; DROP TABLE s_old; PRAGMA user_version = 2;""")
+    velho.close()
+    conn = banco.conectar(caminho)
+    assert "manter" in {l[1] for l in conn.execute("PRAGMA table_info(sessoes)")}
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert list((tmp_path / "backups").glob("portal_antes_v3_*.db"))
+    conn.close()

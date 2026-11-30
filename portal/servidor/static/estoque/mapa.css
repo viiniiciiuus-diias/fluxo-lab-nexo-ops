@@ -102,6 +102,9 @@ html[data-tema="claro"] .est-app { --ciano: #0e8a9c; --roxo: #7c4dd6; --cheio: #
 .est-editor label { display: block; font-size: 13px; color: var(--fraco); margin: 10px 0 4px; }
 .est-editor input, .est-editor select { font-size: 16px; padding: 9px 10px; } /* 16px: o iPhone não dá zoom no campo */
 .est-trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.est-codigo { display: flex; gap: 8px; align-items: stretch; }
+.est-codigo input { flex: 1; min-width: 0; font-size: 16px; }
+.est-ir .est-codigo .est-botao { margin: 0; width: auto; flex: none; padding: 9px 18px; }
 .est-span2 { grid-column: span 2; }
 .est-editor-botoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .est-editor-botoes .est-botao { padding: 10px 16px; font-size: 14px; }
@@ -136,3 +139,23 @@ html[data-tema="claro"] .est-app { --ciano: #0e8a9c; --roxo: #7c4dd6; --cheio: #
 /* 27/11: botão "Tirar seleção" no título da posição */
 .est-det-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .est-det-cab .est-botao { text-transform: none; letter-spacing: 0; font-weight: 500; }
+/* 27/11: ler QR com a câmera */
+.est-lerqr-grande { width: 100%; margin: 8px 0 0; padding: 12px; font-size: 15px; }
+.est-camera { width: min(480px, 94vw); }
+.est-video { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 3 / 4; margin-top: 8px; }
+.est-video video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.est-mira { position: absolute; inset: 18%; border: 3px solid #e30613; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); }
+/* 30/11: filtro de rua, Mover/Subir/Sair e nível 1 (picking) */
+.est-botoes .est-filtro-rua { width: auto; padding: 7px 10px; font-size: 13px; background: var(--chapa); color: var(--texto);
+  border: 1px solid var(--linha-forte); border-radius: 8px; }
+.est-tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.est-tres .est-grande { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 8px; margin: 0;
+  text-align: center; font-size: 13px; }
+.est-tres .est-grande b { font-size: 20px; letter-spacing: .02em; }
+.est-tres .est-grande span { color: var(--fraco); }
+.est-tres .est-grande:disabled { opacity: .4; cursor: not-allowed; }
+.est-outras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.est-outras .est-botao { margin: 0; }
+.est-origem { margin: 10px 0 4px; font-size: 14px; }
+.est-picking { margin: 6px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ambar); font-size: 13px; }
+@media (max-width: 420px) { .est-tres .est-grande { padding: 14px 4px; } .est-tres .est-grande b { font-size: 17px; } }

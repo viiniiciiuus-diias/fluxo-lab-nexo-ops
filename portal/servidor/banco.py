@@ -9,7 +9,9 @@ from datetime import datetime
 
 from . import config
 
-VERSAO = 2
+VERSAO = 3
+# v3 (30/11, usuário): coluna sessoes.manter ("Manter conectado neste aparelho"): o celular do estoque não sai
+# sozinho a cada 30 min parado. Só acrescenta coluna; backup antes como sempre.
 # v2 (26/11): perfil "Gerenciador do estoque" e a permissão ver_estoque no perfil Logística (só acrescenta
 # linhas; não muda tabelas). Backup do banco antes, em data\backups\portal_antes_v2_<data>.db.
 
@@ -134,6 +136,9 @@ def _migrar(conn, caminho):
             if logistica:
                 conn.execute("INSERT OR IGNORE INTO perfil_permissoes VALUES (?, ?)",
                              (logistica[0], config.VER_ESTOQUE))
+        colunas = {l[1] for l in conn.execute("PRAGMA table_info(sessoes)")}
+        if versao < 3 and "manter" not in colunas:
+            conn.execute("ALTER TABLE sessoes ADD COLUMN manter INTEGER NOT NULL DEFAULT 0")
         conn.execute(f"PRAGMA user_version = {VERSAO}")
         conn.execute("COMMIT")
     except Exception:

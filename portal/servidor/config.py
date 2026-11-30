@@ -31,6 +31,9 @@ HOMOLOGACAO = os.environ.get("CR_HOMOLOGACAO") == "1"
 # Sessão (padrão de mercado para sistema interno com dados financeiros)
 SESSAO_OCIOSA_MIN = 30        # sem uso por 30 min: sai sozinho
 SESSAO_MAXIMA_HORAS = 12      # mesmo em uso, entra de novo depois de 12 h
+# 30/11 (usuário): "Manter conectado neste aparelho" no login: parado não sai mais em 30 min, só no fim das 12 h
+# (um turno). Para o celular do empilhador não pedir senha a cada etiqueta.
+SESSAO_OCIOSA_MANTER_MIN = SESSAO_MAXIMA_HORAS * 60
 COOKIE_TEMA = "cr_tema"          # 25/11: tema claro/escuro, o mesmo cookie dos painéis
 TEMAS = ("claro", "escuro")
 COOKIE_SESSAO = "__Host-cr_sessao"   # __Host-: só HTTPS, só este endereço

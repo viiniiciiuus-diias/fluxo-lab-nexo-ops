@@ -23,6 +23,8 @@ let lista = [];
 let modo = "ocupacao", termo = "", limiteDias = 90, mostrarSemVal = false;
 let realce = new Set();
 let selecionada = null;
+let ruaFiltro = 0;            // 30/11 (usuário): 0 = todas; 1..6 = só essa rua no mapa e nas listas
+const visivel = (p) => !ruaFiltro || p.rua === ruaFiltro;
 let NR = 6, NP = 32, NN = 5;
 
 // ------------------------------------------------------------------ cores do tema
@@ -232,8 +234,9 @@ function statusValidade(p) {
   return s;
 }
 
+// 30/11 (usuário): a logística procura pelo CÓDIGO do produto (ID), não pela descrição
 function casa(it) {
-  return norm(`${it.produto} ${it.sabor} ${it.marca} ${it.id_produto} ${it.categoria} ${it.lote}`).includes(norm(termo));
+  return norm(it.id_produto).includes(norm(termo));
 }
 
 // devolve [cor, forma]; forma: "cheio" | "chato" (vazia) | "pequeno" (fora do filtro)
@@ -268,6 +271,11 @@ function pintar() {
   lista.forEach((p, i) => {
     const [c, forma] = estilo(p);
     const sel = p === selecionada;
+    if (!visivel(p) && !sel) {          // rua fora do filtro: some do mapa
+      tmp.position.set(xRua(p.rua), -50, zPred(p.predio)); tmp.scale.set(0.001, 0.001, 0.001); tmp.updateMatrix();
+      blocos.setMatrixAt(i, tmp.matrix); blocos.setColorAt(i, c);
+      return;
+    }
     // a escolhida fica sempre inteira (mesmo fora do filtro), com a cor do filtro; o contorno e o pino marcam
     const s = sel ? 1 : forma === "pequeno" ? 0.3 : 1;
     const sy = sel ? (p.itens.length ? 1 : 0.08) : forma === "chato" ? 0.08 : s;
@@ -299,7 +307,6 @@ async function carregar(manterSelecao = true) {
   for (const [k, msg] of Object.entries(D.conferir)) { const p = posicoes.get(k); if (p) p.conferir = msg; }
   for (const k of D.editadas) { const p = posicoes.get(k); if (p) p.editada = true; }
   lista = [...posicoes.values()];
-  preencherEndereco();
   selecionada = manterSelecao && anterior ? posicoes.get(anterior) : null;
 
   $("origem").textContent = `${D.planilha} · planilha de ${new Date(D.planilha_modificada_em).toLocaleString("pt-BR")}`
@@ -309,8 +316,9 @@ async function carregar(manterSelecao = true) {
   $("kVaz").textContent = lista.length - ocupadas;
   $("kMist").textContent = lista.filter((p) => p.itens.length > 1).length;
   $("kRec").textContent = D.recontagens.length;
-  $("sugestoes").innerHTML = [...new Set(D.itens.map((i) => i.produto))].sort()
-    .map((n) => `<option value="${esc(n)}">`).join("");
+  $("codigos").innerHTML = [...new Map(D.itens.filter((i) => i.id_produto).map((i) => [i.id_produto, i.produto])).entries()]
+    .sort().map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("");
+  $("sugestoes").innerHTML = $("codigos").innerHTML;
   $("avisos").innerHTML = (D.avisos.length
     ? D.avisos.map((a) => `<div class="est-aviso"><b>linha ${a.linha}</b> — ${esc(a.msg)}</div>`).join("")
     : '<p class="est-fraco">Nenhum problema encontrado.</p>')
@@ -322,7 +330,7 @@ async function carregar(manterSelecao = true) {
 
 function aplicar() {
   realce = new Set();
-  if (modo === "busca" && termo) for (const p of lista) if (p.itens.some(casa)) realce.add(p);
+  if (modo === "busca" && termo) for (const p of lista) if (visivel(p) && p.itens.some(casa)) realce.add(p);
   pintar(); painel();
 }
 
@@ -343,9 +351,9 @@ function alturasDasBarras() {   // CSP: sem style embutido; a altura entra pelo 
 }
 
 // 27/11 (usuário): cada item das listas tem o botão Editar (antes só dava para editar clicando no bloco do mapa)
-const botaoEditar = () => (PODE_EDITAR ? '<button type="button" class="est-botao est-peq est-editar" data-editar="1">Editar</button>' : "");
+const botaoEditar = (p) => (PODE_EDITAR && p.nivel !== 1 ? '<button type="button" class="est-botao est-peq est-editar" data-editar="1">Editar</button>' : "");
 const linhaItem = (p, it, extra = "") => `<li data-k="${chave(p.rua, p.predio, p.nivel)}" data-item="${esc(it.chave)}"><div class="est-linha"><div><span class="est-end">${curto(p)}</span>
-  ${extra}<br>${esc(it.produto)}<div class="est-det">${esc(it.sabor)} · ${esc(it.marca)} · qtde ${fmtN(it.qtde)}</div></div>${botaoEditar()}</div></li>`;
+  ${extra}<br>${esc(it.produto)}<div class="est-det">${esc(it.id_produto)} · ${esc(it.sabor)} · ${esc(it.marca)} · qtde ${fmtN(it.qtde)}</div></div>${botaoEditar(p)}</div></li>`;
 
 function painel() {
   if (modo === "ocupacao") {
@@ -366,7 +374,7 @@ function painel() {
       : '<p class="est-fraco">Nada encontrado.</p>';
   } else if (modo === "validade") {
     const linhas = []; let vencidos = 0, vencendo = 0, sem = 0;
-    for (const p of lista) for (const it of p.itens) {
+    for (const p of lista.filter(visivel)) for (const it of p.itens) {
       if (!it.validade) { sem++; continue; }
       const d = diasPara(it.validade);
       if (d < 0) { vencidos++; linhas.push([d, p, it]); } else if (d <= limiteDias) { vencendo++; linhas.push([d, p, it]); }
@@ -379,14 +387,14 @@ function painel() {
         `<span class="est-det">· ${d < 0 ? "venceu há " + -d + " dias" : "vence em " + d + " dias"} (${fmtData(it.validade)})</span>`)).join("")
       || '<li class="est-fraco">Nenhum item no período.</li>'}</ul>`;
   } else {
-    const rec = lista.filter((p) => p.recontagem), conf = lista.filter((p) => p.conferir);
+    const rec = lista.filter((p) => visivel(p) && p.recontagem), conf = lista.filter((p) => visivel(p) && p.conferir);
     resTitulo.textContent = `${rec.length} para recontar · ${conf.length} para conferir · ${D.ajustes_abertos} edições abertas`;
     resCorpo.innerHTML =
       `<p class="est-sub2">Recontar</p><ul class="est-lista">${rec.map((p) => `<li data-k="${chave(p.rua, p.predio, p.nivel)}"><div class="est-linha"><div>
         <span class="est-end">${curto(p)}</span> <span class="est-det">${esc(p.recontagem.marcado_por)} · ${fmtData(p.recontagem.marcado_em.slice(0, 10))}</span>
-        <br>${esc(p.recontagem.motivo || "(sem motivo)")}</div>${botaoEditar()}</div></li>`).join("") || '<li class="est-fraco">Nada marcado.</li>'}</ul>`
+        <br>${esc(p.recontagem.motivo || "(sem motivo)")}</div>${botaoEditar(p)}</div></li>`).join("") || '<li class="est-fraco">Nada marcado.</li>'}</ul>`
       + (conf.length ? `<p class="est-sub2">Conferir com a planilha</p><ul class="est-lista">${conf.map((p) => `<li data-k="${chave(p.rua, p.predio, p.nivel)}"><div class="est-linha"><div>
-        <span class="est-end">${curto(p)}</span><br><span class="est-det">${esc(p.conferir)}</span></div>${botaoEditar()}</div></li>`).join("")}</ul>` : "")
+        <span class="est-end">${curto(p)}</span><br><span class="est-det">${esc(p.conferir)}</span></div>${botaoEditar(p)}</div></li>`).join("")}</ul>` : "")
       + `<p class="est-sub2">Últimas edições no portal</p><ul class="est-lista">${D.ajustes.slice(0, 60).map((a) => `<li data-k="${chave(a.rua, a.predio, a.nivel)}">
         <span class="est-end">R${a.rua} · P${a.predio} · N${a.nivel}</span> <span class="est-det">${esc(a.usuario)} · ${a.quando.slice(8, 10)}/${a.quando.slice(5, 7)} ${a.quando.slice(11, 16)}</span>
         <br>${esc(NOME_TIPO[a.tipo] || a.tipo)}: ${esc(a.produto)} ${esc(a.sabor)} <span class="est-det">(${fmtN(a.qtde_antes ?? 0)} → ${fmtN(a.qtde_depois ?? 0)})</span></li>`).join("")
@@ -394,48 +402,138 @@ function painel() {
   }
   alturasDasBarras();
 }
-const NOME_TIPO = { quantidade: "Quantidade", tirar: "Tirou", colocar: "Colocou", mover_saida: "Saiu (mover)", mover_entrada: "Entrou (mover)" };
+const NOME_TIPO = { quantidade: "Quantidade", tirar: "Tirou", sair: "Saiu", colocar: "Colocou", mover_saida: "Saiu (mover)", mover_entrada: "Entrou (mover)" };
 
 // ------------------------------------------------------------------ detalhe da posição
 const detalhe = $("detalhe");
 const DETALHE_VAZIO = detalhe.innerHTML;     // texto de "nenhuma posição escolhida" (volta ao tirar a seleção)
+// 30/11 (usuário): o nível 1 é a saída do picking; gira o tempo todo e não é editado (nem como destino)
+const PICKING = 1;
+const editavel = (p) => PODE_EDITAR && p.nivel !== PICKING;
+const origensDe = (p, i) => (Number.isInteger(i) && i >= 0 ? [[p, i]] : p.itens.map((_, k) => [p, k]));
+
 function mostrarDetalhe(p) {
-  const pode = PODE_EDITAR;
+  const pode = editavel(p);
   detalhe.innerHTML = `<h2 class="est-det-cab">Posição selecionada
       <button type="button" class="est-botao est-peq" data-limpar="1" title="Tirar a seleção (ou tecla Esc, ou clique fora dos blocos)">✕ Tirar seleção</button></h2>
     <div class="est-pos">Rua ${p.rua} · Prédio ${p.predio} · Nível ${p.nivel}</div>
     <p class="est-fraco">código CD ${p.rua}${p.predio}${p.nivel} · ${p.itens.length} produto(s)${p.editada ? " · editada no portal" : ""}</p>
+    ${p.nivel === PICKING ? '<p class="est-picking">Nível 1 = picking (saída). Não é editado no mapa.</p>' : ""}
     ${p.itens.map((it, i) => `<div class="est-item"><div class="est-item-top"><div>${esc(it.produto)}
-        <div class="est-det">${esc(it.sabor)} · ${esc(it.marca)}${it.lote ? " · lote " + esc(it.lote) : ""} · val. ${fmtData(it.validade)}</div></div>
+        <div class="est-det"><b>${esc(it.id_produto)}</b> · ${esc(it.sabor)} · ${esc(it.marca)}${it.lote ? " · lote " + esc(it.lote) : ""} · val. ${fmtData(it.validade)}</div></div>
         <div class="est-item-q">${fmtN(it.qtde)}</div></div>
       ${pode ? `<div class="est-item-botoes">
-        <button type="button" class="est-botao est-peq" data-acao="quantidade" data-i="${i}">Alterar quantidade</button>
         <button type="button" class="est-botao est-peq" data-acao="mover" data-i="${i}">Mover</button>
-        <button type="button" class="est-botao est-peq" data-acao="tirar" data-i="${i}">Tirar daqui</button></div>` : ""}
+        <button type="button" class="est-botao est-peq" data-acao="sair" data-i="${i}">Sair</button>
+        <button type="button" class="est-botao est-peq" data-acao="quantidade" data-i="${i}">Corrigir quantidade</button></div>` : ""}
       </div>`).join("") || '<p class="est-fraco">Posição vazia.</p>'}
     ${p.recontagem ? `<div class="est-recontar"><b>Recontar</b> — ${esc(p.recontagem.motivo || "sem motivo")}
         <div class="est-det">marcado por ${esc(p.recontagem.marcado_por)} em ${fmtData(p.recontagem.marcado_em.slice(0, 10))}</div>
         ${pode ? '<div class="est-pos-botoes"><button type="button" class="est-botao est-peq" data-acao="resolver">Recontado</button></div>' : ""}</div>` : ""}
     ${p.conferir ? `<div class="est-conferir"><b>Conferir</b> — ${esc(p.conferir)}</div>` : ""}
     ${pode ? `<div class="est-pos-botoes">
-      <button type="button" class="est-botao est-peq" data-acao="colocar">Colocar produto</button>
+      <button type="button" class="est-botao est-peq" data-acao="subir">Subir produto para cá</button>
       ${p.recontagem ? "" : '<button type="button" class="est-botao est-peq" data-acao="recontar">Marcar para recontar</button>'}</div>` : ""}`;
 }
 
-// 27/11: escolher a posição pelo endereço, em qualquer aba
-function preencherEndereco() {
-  const enche = (id, n) => {
-    const el = $(id); if (!el || el.options.length === n) return;
-    el.innerHTML = Array.from({ length: n }, (_, k) => `<option value="${k + 1}">${k + 1}</option>`).join("");
-  };
-  enche("irRua", NR); enche("irPredio", NP); enche("irNivel", NN);
+// 27/11 (logística) e 30/11: abrir pelo código do produto (QR da etiqueta ou digitado) ou pela posição (QR da
+// prateleira). Abre a janela com Mover, Subir e Sair; o formulário pergunta só o que falta.
+function mudarModo(m) {
+  document.querySelector(`.est-abas button[data-modo="${m}"]`)?.click();
 }
-$("irAbrir")?.addEventListener("click", () => {
-  const p = posicoes.get(chave(+$("irRua").value, +$("irPredio").value, +$("irNivel").value));
-  if (!p) return;
+function abrirPorCodigo(cod) {
+  cod = String(cod || "").trim();
+  const c = norm(cod);
+  if (!c) return;
+  const achados = [];
+  for (const p of lista) p.itens.forEach((it, i) => { if (norm(it.id_produto).trim() === c) achados.push([p, i]); });
+  mudarModo("busca");
+  $("busca").value = cod; termo = cod; aplicar();
+  if (achados.length === 1) selecionar(achados[0][0], true);
+  if (!PODE_EDITAR) {
+    if (!achados.length) avisar(`O código ${cod} não está em nenhuma posição do estoque.`);
+    return;
+  }
+  abrirAcoes({ codigo: cod.toUpperCase(), origens: achados.filter(([p]) => p.nivel !== PICKING),
+               noPicking: achados.filter(([p]) => p.nivel === PICKING).length });
+}
+function abrirPorPosicao(txt) {
+  const [r, pr, n] = String(txt).split("-").map(Number);
+  const p = posicoes.get(chave(r, pr, n));
+  if (!p) { avisar(`Posição ${txt} não existe no mapa.`); return; }
   selecionar(p, true);
-  detalhe.scrollIntoView({ behavior: "smooth", block: "start" });
-});
+  if (p.nivel === PICKING) { avisar("Nível 1 é o picking (saída): não é editado no mapa."); return; }
+  if (PODE_EDITAR) abrirAcoes({ pos: p, origens: origensDe(p) });
+}
+const irCodigo = () => abrirPorCodigo($("irCodigo").value);
+$("irCodigoAbrir")?.addEventListener("click", irCodigo);
+$("irCodigo")?.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); irCodigo(); } });
+
+// 27/11 (logística): botão "Ler QR" com a câmera dentro da própria página. Usa o leitor do navegador
+// (BarcodeDetector: Chrome/Android). Lê a etiqueta de produto (?codigo=) ou de prateleira (?pos=) e abre na hora.
+const camDlg = $("camera"), camVideo = $("cameraVideo"), camMsg = $("cameraMsg");
+let camStream = null, camLaco = null;
+function pararCamera() {
+  clearTimeout(camLaco); camLaco = null;
+  camStream?.getTracks().forEach((t) => t.stop()); camStream = null;
+  camVideo.srcObject = null;
+  if (camDlg.open) camDlg.close();
+}
+function lerConteudoQR(txt) {
+  let codigo = null, posTxt = null;
+  try {
+    const u = new URL(txt);
+    codigo = u.searchParams.get("codigo"); posTxt = u.searchParams.get("pos");
+  } catch {
+    if (/^\d+-\d+-\d+$/.test(txt.trim())) posTxt = txt.trim(); else codigo = txt.trim();
+  }
+  if (posTxt) abrirPorPosicao(posTxt); else if (codigo) abrirPorCodigo(codigo);
+  else avisar("Esse QR não é de uma etiqueta do estoque.");
+}
+async function abrirCamera() {
+  if (!("BarcodeDetector" in window)) {
+    avisar("Este navegador não lê QR dentro da página. Use a câmera do celular (o QR abre o portal) ou o Chrome no Android.");
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    avisar("A câmera não está liberada nesta conexão. Instale o certificado do portal no celular ou use a câmera do celular.");
+    return;
+  }
+  let detector;
+  try { detector = new BarcodeDetector({ formats: ["qr_code"] }); } catch { avisar("O leitor de QR do navegador não está disponível."); return; }
+  camMsg.textContent = "Abrindo a câmera…";
+  camDlg.showModal();
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+  } catch (e) {
+    camMsg.textContent = e.name === "NotAllowedError"
+      ? "A câmera foi bloqueada. Toque no cadeado da barra de endereço e permita a câmera para este site."
+      : "Não foi possível abrir a câmera: " + e.message;
+    return;
+  }
+  camVideo.srcObject = camStream;
+  await camVideo.play().catch(() => {});
+  camMsg.textContent = "Procurando o QR…";
+  const procurar = async () => {
+    if (!camStream) return;
+    try {
+      const achados = await detector.detect(camVideo);
+      if (achados.length) {
+        const txt = achados[0].rawValue;
+        pararCamera();
+        if (navigator.vibrate) navigator.vibrate(80);
+        lerConteudoQR(txt);
+        return;
+      }
+    } catch { /* quadro ainda sem imagem */ }
+    camLaco = setTimeout(procurar, 200);
+  };
+  procurar();
+}
+document.querySelectorAll("[data-lerqr]").forEach((b) => b.addEventListener("click", abrirCamera));
+$("cameraFechar").addEventListener("click", pararCamera);
+camDlg.addEventListener("close", pararCamera);
+camDlg.addEventListener("cancel", pararCamera);
 
 // 27/11 (usuário): deixar o mapa sem posição selecionada
 function limparSelecao() {
@@ -508,91 +606,137 @@ async function postar(url, campos) {
 
 const pos = (p) => ({ rua: p.rua, predio: p.predio, nivel: p.nivel });
 const obsCampo = '<label for="f_obs">Observação (opcional)</label><input id="f_obs" name="obs" maxlength="300">';
+// destino: rua, prédio e nível de 2 a 5 (o nível 1 é picking)
+const opcoesNivel = (sel) => Array.from({ length: NN - 1 }, (_, i) => i + 2)
+  .map((n) => `<option${n === sel ? " selected" : ""}>${n}</option>`).join("");
+const camposDestino = (p) => `<div class="est-trio">
+   <div><label for="f_r">Rua</label><select id="f_r" name="d_rua">${opcoes(NR, p?.rua || 1)}</select></div>
+   <div><label for="f_p">Prédio</label><select id="f_p" name="d_predio">${opcoes(NP, p?.predio || 1)}</select></div>
+   <div><label for="f_n">Nível</label><select id="f_n" name="d_nivel">${opcoesNivel(p?.nivel || 2)}</select></div></div>`;
 
 detalhe.addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-acao]");
   if (!b || !selecionada) return;
-  acao(b.dataset.acao, selecionada, +b.dataset.i);
+  const i = b.dataset.i === undefined ? undefined : +b.dataset.i;
+  const ctx = { pos: selecionada, origens: origensDe(selecionada, i) };
+  if (b.dataset.acao === "subir" || b.dataset.acao === "recontar" || b.dataset.acao === "resolver") ctx.origens = [];
+  acao(b.dataset.acao, ctx);
 });
 
-// 27/11: janela "o que fazer" (botão Editar das listas). Item escolhido: as ações do item; posição (aba Controle):
-// os itens dela, cada um com as ações, mais colocar produto e recontagem.
-function abrirEscolha(p, i) {
-  const it = Number.isInteger(i) && i >= 0 ? p.itens[i] : null;
-  const botoesItem = (k) => `<button type="button" class="est-botao" data-acao="quantidade" data-i="${k}">Alterar a quantidade</button>
-      <button type="button" class="est-botao" data-acao="mover" data-i="${k}">Mover para outra posição</button>
-      <button type="button" class="est-botao" data-acao="tirar" data-i="${k}">Tirar desta posição</button>`;
-  let corpo;
-  if (it) {
-    corpo = botoesItem(i);
+// 30/11 (usuário): depois do QR (ou do botão Editar das listas), três ações grandes: Mover, Subir e Sair.
+// ctx = { codigo?, pos?, origens: [[posição, índice do item], ...] } (de onde o produto pode sair)
+let ctxAtual = null;
+function abrirAcoes(ctx) {
+  ctxAtual = ctx;
+  const tem = ctx.origens.length > 0;
+  const it0 = tem ? ctx.origens[0][0].itens[ctx.origens[0][1]] : null;
+  let sub;
+  if (ctx.codigo) {
+    sub = tem ? `${ctx.codigo} — ${it0.produto} · em ${ctx.origens.length} posição(ões) do nível 2 ao 5`
+              : `${ctx.codigo} — não está em nenhuma posição do nível 2 ao 5${ctx.noPicking ? " (só no picking)" : ""}`;
   } else {
-    corpo = p.itens.map((x, k) => `<p class="est-item-nome"><b>${esc(x.produto)}</b> · ${esc(x.sabor)} (${fmtN(x.qtde)})</p>${botoesItem(k)}`).join("")
-      || '<p class="est-fraco">Posição vazia.</p>';
+    sub = `${curto(ctx.pos)}${ctx.origens.length === 1 ? ` — ${it0.produto} · ${it0.sabor} (tem ${fmtN(it0.qtde)})` : ` — ${ctx.pos.itens.length} produto(s)`}`;
   }
-  corpo += `<button type="button" class="est-botao" data-acao="colocar">Colocar outro produto nesta posição</button>`
-    + (p.recontagem ? '<button type="button" class="est-botao" data-acao="resolver">Recontagem feita</button>'
-                    : '<button type="button" class="est-botao" data-acao="recontar">Marcar a posição para recontar</button>');
-  abrirEditor("O que você quer fazer?", it ? `${curto(p)} — ${it.produto} · ${it.sabor} (tem ${fmtN(it.qtde)})` : curto(p),
-    `<div class="est-escolha">${corpo}</div>`, null);
+  const extra = [];
+  if (tem) extra.push('<button type="button" class="est-botao est-peq" data-acao="quantidade">Corrigir quantidade</button>');
+  if (ctx.pos && !ctx.codigo) extra.push(ctx.pos.recontagem
+    ? '<button type="button" class="est-botao est-peq" data-acao="resolver">Recontagem feita</button>'
+    : '<button type="button" class="est-botao est-peq" data-acao="recontar">Marcar para recontar</button>');
+  abrirEditor("O que você quer fazer?", sub,
+    `<div class="est-tres">
+       <button type="button" class="est-botao est-grande" data-acao="mover"${tem ? "" : " disabled"}><b>Mover</b><span>para outra posição</span></button>
+       <button type="button" class="est-botao est-grande" data-acao="subir"><b>Subir</b><span>guardar na prateleira</span></button>
+       <button type="button" class="est-botao est-grande" data-acao="sair"${tem ? "" : " disabled"}><b>Sair</b><span>tirar da prateleira</span></button>
+     </div>${extra.length ? `<div class="est-outras">${extra.join("")}</div>` : ""}`, null);
   $("editorOk").hidden = true;
 }
 dlgCampos.addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-acao]");
-  if (!b || !selecionada) return;
+  if (!b || !ctxAtual) return;
   ev.preventDefault();
-  acao(b.dataset.acao, selecionada, +b.dataset.i);
+  acao(b.dataset.acao, ctxAtual);
 });
 
-function acao(nome, p, i) {
-  const it = p.itens[i];
-  const nomeItem = it ? `${it.produto} · ${it.sabor}` : "";
+// "De qual posição": uma só vira texto; várias viram lista (com quantidade, lote e validade)
+function campoOrigem(ctx) {
+  // com o código do QR o produto já é conhecido: a lista mostra só onde está e quanto tem
+  const rot = ([p, i]) => { const it = p.itens[i]; return `${curto(p)}${ctx.codigo ? "" : ` · ${it.id_produto} · ${it.produto} · ${it.sabor}`} · tem ${fmtN(it.qtde)}`
+    + `${it.lote ? " · lote " + it.lote : ""}${it.validade ? " · val. " + fmtData(it.validade) : ""}`; };
+  if (ctx.origens.length === 1) return `<p class="est-origem">De: <b>${esc(rot(ctx.origens[0]))}</b></p><input type="hidden" name="origem" value="0">`;
+  return `<label for="f_o">De qual posição</label><select id="f_o" name="origem" required>
+    ${ctx.origens.map((o, k) => `<option value="${k}">${esc(rot(o))}</option>`).join("")}</select>`;
+}
+const origemDe = (ctx, f) => ctx.origens[+(f.get("origem") || 0)] || ctx.origens[0];
+
+function acao(nome, ctx) {
+  ctxAtual = ctx;
+  const titulo = ctx.codigo ? `${ctx.codigo}` : curto(ctx.pos);
   switch (nome) {
-    case "quantidade":
-      abrirEditor("Alterar quantidade", `${curto(p)} — ${nomeItem}`,
-        `<label for="f_q">Quantidade contada (hoje: ${fmtN(it.qtde)})</label>
-         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="0" step="1" required value="${it.qtde ?? ""}">${obsCampo}`,
-        (f) => postar("/estoque/editar", { tipo: "quantidade", ...pos(p), chave: it.chave, qtde: f.get("qtde"), obs: f.get("obs") }));
-      break;
-    case "tirar":
-      abrirEditor("Tirar da posição", `${curto(p)} — ${nomeItem} (${fmtN(it.qtde)})`,
-        `<p>O item sai desta posição. A planilha não é alterada; fica registrado quem tirou.</p>${obsCampo}`,
-        (f) => postar("/estoque/editar", { tipo: "tirar", ...pos(p), chave: it.chave, obs: f.get("obs") }), "Tirar");
-      break;
     case "mover":
-      abrirEditor("Mover para outra posição", `${curto(p)} — ${nomeItem}`,
-        `<div class="est-trio"><div><label for="f_r">Rua</label><select id="f_r" name="d_rua">${opcoes(NR, p.rua)}</select></div>
-         <div><label for="f_p">Prédio</label><select id="f_p" name="d_predio">${opcoes(NP, p.predio)}</select></div>
-         <div><label for="f_n">Nível</label><select id="f_n" name="d_nivel">${opcoes(NN, p.nivel)}</select></div></div>
-         <label for="f_q">Quantidade a mover (tem ${fmtN(it.qtde)})</label>
-         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required value="${it.qtde ?? ""}">${obsCampo}`,
-        (f) => postar("/estoque/editar", { tipo: "mover", ...pos(p), chave: it.chave, qtde: f.get("qtde"),
-          d_rua: f.get("d_rua"), d_predio: f.get("d_predio"), d_nivel: f.get("d_nivel"), obs: f.get("obs") }), "Mover");
+      abrirEditor("Mover", titulo, `${campoOrigem(ctx)}
+         <p class="est-sub2">Para</p>${camposDestino(null)}
+         <label for="f_q">Quantidade a mover (vazio = tudo)</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1">${obsCampo}`,
+        (f) => {
+          const [p, i] = origemDe(ctx, f); const it = p.itens[i];
+          return postar("/estoque/editar", { tipo: "mover", ...pos(p), chave: it.chave, qtde: f.get("qtde") || it.qtde || "",
+            d_rua: f.get("d_rua"), d_predio: f.get("d_predio"), d_nivel: f.get("d_nivel"), obs: f.get("obs") });
+        }, "Mover");
       break;
-    case "colocar":
-      abrirEditor("Colocar produto", `${curto(p)}`,
-        `<label for="f_prod">Produto (digite para procurar no catálogo)</label>
-         <input id="f_prod" name="produto" list="catalogo" required autocomplete="off" placeholder="nome, sabor ou ID">
-         <datalist id="catalogo">${D.catalogo.map((c) => `<option value="${esc(c.id)} — ${esc(c.nome)}">${esc(c.marca)}</option>`).join("")}</datalist>
+    case "sair":
+      abrirEditor("Sair", titulo, `${campoOrigem(ctx)}
+         <label for="f_q">Quantidade que sai</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>
+         <p class="est-fraco">Saindo tudo, o produto deixa a posição.</p>${obsCampo}`,
+        (f) => {
+          const [p, i] = origemDe(ctx, f);
+          return postar("/estoque/editar", { tipo: "sair", ...pos(p), chave: p.itens[i].chave, qtde: f.get("qtde"), obs: f.get("obs") });
+        }, "Sair");
+      break;
+    case "subir": {
+      // produto: o do QR (código) ou escolhido no catálogo; posição: a do QR da prateleira ou escolhida aqui
+      const codigos = new Map();
+      for (const c of D.catalogo) codigos.set(c.id.toUpperCase(), c.nome);
+      for (const it of D.itens) if (it.id_produto && !codigos.has(it.id_produto.toUpperCase())) codigos.set(it.id_produto.toUpperCase(), `${it.produto} · ${it.sabor}`);
+      const campoProduto = ctx.codigo
+        ? `<p class="est-origem">Produto: <b>${esc(ctx.codigo)}</b> ${esc(codigos.get(ctx.codigo) || "")}</p>`
+        : `<label for="f_prod">Código do produto</label>
+           <input id="f_prod" name="produto" list="catalogo" required autocomplete="off" placeholder="ex.: PA01LUM.0001">
+           <datalist id="catalogo">${[...codigos].map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("")}</datalist>`;
+      const fixo = ctx.pos && !ctx.codigo && ctx.pos.nivel !== PICKING;
+      const campoPos = fixo ? `<p class="est-origem">Para: <b>${curto(ctx.pos)}</b></p>` : `<p class="est-sub2">Para</p>${camposDestino(null)}`;
+      abrirEditor("Subir", titulo, `${campoProduto}${campoPos}
          <label for="f_q">Quantidade</label><input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>
          <div class="est-trio"><div><label for="f_l">Lote</label><input id="f_l" name="lote" maxlength="40"></div>
          <div class="est-span2"><label for="f_v">Validade (mês)</label><input id="f_v" name="validade" type="month"></div></div>${obsCampo}`,
         (f) => {
-          const id = String(f.get("produto") || "").split(" — ")[0].trim();
+          const id = ctx.codigo || String(f.get("produto") || "").trim();
+          const destino = fixo ? pos(ctx.pos) : { rua: f.get("d_rua"), predio: f.get("d_predio"), nivel: f.get("d_nivel") };
           const mes = f.get("validade");
-          return postar("/estoque/editar", { tipo: "colocar", ...pos(p), id_produto: id, qtde: f.get("qtde"),
+          return postar("/estoque/editar", { tipo: "colocar", ...destino, id_produto: id, qtde: f.get("qtde"),
             lote: f.get("lote") || "", validade: mes ? `${mes}-01` : "", obs: f.get("obs") });
-        }, "Colocar");
+        }, "Subir");
+      break;
+    }
+    case "quantidade":
+      abrirEditor("Corrigir quantidade", titulo, `${campoOrigem(ctx)}
+         <label for="f_q">Quantidade contada</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="0" step="1" required>${obsCampo}`,
+        (f) => {
+          const [p, i] = origemDe(ctx, f);
+          return postar("/estoque/editar", { tipo: "quantidade", ...pos(p), chave: p.itens[i].chave, qtde: f.get("qtde"), obs: f.get("obs") });
+        });
       break;
     case "recontar":
-      abrirEditor("Marcar para recontar", `${curto(p)}`,
+      abrirEditor("Marcar para recontar", curto(ctx.pos),
         `<label for="f_m">Motivo</label><input id="f_m" name="motivo" maxlength="200" placeholder="ex.: quantidade não bate com o sistema">`,
-        (f) => postar("/estoque/recontagem", { acao: "marcar", ...pos(p), motivo: f.get("motivo") }), "Marcar");
+        (f) => postar("/estoque/recontagem", { acao: "marcar", ...pos(ctx.pos), motivo: f.get("motivo") }), "Marcar");
       break;
     case "resolver":
-      abrirEditor("Recontagem feita", `${curto(p)}`,
-        `<p>Se a quantidade mudou, ajuste com o botão Quantidade de cada item.</p>
+      abrirEditor("Recontagem feita", curto(ctx.pos),
+        `<p>Se a quantidade mudou, use "Corrigir quantidade" em cada item.</p>
          <label for="f_res">Resultado</label><input id="f_res" name="resultado" maxlength="200" placeholder="ex.: conferido, estava certo">`,
-        (f) => postar("/estoque/recontagem", { acao: "resolver", id: p.recontagem.id, resultado: f.get("resultado") }), "Concluir");
+        (f) => postar("/estoque/recontagem", { acao: "resolver", id: ctx.pos.recontagem.id, resultado: f.get("resultado") }), "Concluir");
       break;
   }
 }
@@ -621,6 +765,13 @@ $("busca").addEventListener("input", (e) => { termo = e.target.value.trim(); apl
 $("dias").addEventListener("change", (e) => { limiteDias = +e.target.value; aplicar(); });
 $("semVal").addEventListener("change", (e) => { mostrarSemVal = e.target.checked; aplicar(); });
 $("vGeral").addEventListener("click", visaoGeral);
+function filtrarRua(r) {
+  ruaFiltro = r;
+  $("filtroRua").value = String(r);
+  aplicar();
+  if (r) focar(new THREE.Vector3(xRua(r), NN * ALT / 2, 0), 30, new THREE.Vector3(1.4, 0.7, 0.35)); else visaoGeral();
+}
+$("filtroRua").addEventListener("change", (e) => filtrarRua(+e.target.value));
 $("vTopo").addEventListener("click", () => focar(centro, 60, new THREE.Vector3(0, 1, 0.02)));
 $("recarregar").addEventListener("click", () => carregar(true).then(() => avisar("Mapa atualizado.")).catch((e) => avisar(e.message)));
 resCorpo.addEventListener("click", (e) => {
@@ -629,11 +780,12 @@ resCorpo.addEventListener("click", (e) => {
     const p = posicoes.get(li.dataset.k);
     if (!p) return;
     selecionar(p, true);
-    return abrirEscolha(p, li.dataset.item ? p.itens.findIndex((x) => String(x.chave) === li.dataset.item) : undefined);
+    const i = li.dataset.item ? p.itens.findIndex((x) => String(x.chave) === li.dataset.item) : undefined;
+    return abrirAcoes({ pos: p, origens: origensDe(p, i) });
   }
   if (li) return selecionar(posicoes.get(li.dataset.k), true);
   const bar = e.target.closest(".est-barra");
-  if (bar) { const r = +bar.dataset.rua; focar(new THREE.Vector3(xRua(r), NN * ALT / 2, 0), 30, new THREE.Vector3(1.4, 0.7, 0.35)); }
+  if (bar) filtrarRua(+bar.dataset.rua);      // 30/11: clicar na barra da rua filtra a rua
 });
 
 // Card do mouse (26/11): endereço, cada produto com quantidade, lote e validade, e os avisos da posição.
@@ -649,7 +801,7 @@ function cardDaPosicao(p) {
     }
     return `<div class="est-card-item${destaque}"><span class="nome">${esc(it.produto)}</span>
       <span class="q">${fmtN(it.qtde)}</span>
-      <span class="det">${[esc(it.sabor), it.lote ? "lote " + esc(it.lote) : "", val].filter(Boolean).join(" · ")}</span></div>`;
+      <span class="det">${[esc(it.id_produto), esc(it.sabor), it.lote ? "lote " + esc(it.lote) : "", val].filter(Boolean).join(" · ")}</span></div>`;
   }).join("");
   const mais = p.itens.length > 6 ? `<div class="est-card-mais">+ ${p.itens.length - 6} produto(s): clique para ver tudo</div>` : "";
   const avisos = [p.recontagem ? '<span class="tag roxo">recontar</span>' : "",
@@ -667,7 +819,8 @@ function eventosDaCena() {
     const rc = renderer.domElement.getBoundingClientRect();
     mouse.set(((ev.clientX - rc.left) / rc.width) * 2 - 1, -((ev.clientY - rc.top) / rc.height) * 2 + 1);
     ray.setFromCamera(mouse, camera);
-    const hit = ray.intersectObject(alvos)[0];     // mira invisível: acha a posição mesmo com o bloco pequeno
+    // mira invisível: acha a posição mesmo com o bloco pequeno; ruas fora do filtro não contam
+    const hit = ray.intersectObject(alvos).find((h) => visivel(lista[h.instanceId]));
     return hit ? lista[hit.instanceId] : null;
   };
   let ultimo = null;
@@ -709,6 +862,13 @@ function eventosDaCena() {
     montarCena();
     pintar();
     $("carregando").remove();
+    // 27/11: QR da etiqueta (/estoque?codigo=PA... ou ?pos=rua-predio-nivel). Tira da barra de endereço para o
+    // "recarregar" do navegador não abrir de novo a mesma janela.
+    const q = new URLSearchParams(location.search);
+    if (q.get("codigo") || q.get("pos")) {
+      history.replaceState(null, "", "/estoque");
+      if (q.get("codigo")) abrirPorCodigo(q.get("codigo")); else abrirPorPosicao(q.get("pos"));
+    }
   } catch (e) {
     $("carregando").textContent = "Não foi possível abrir o mapa: " + e.message;
   }

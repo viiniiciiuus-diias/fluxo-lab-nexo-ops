@@ -110,7 +110,8 @@ def escrever_caddyfile():
 	header {{
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# 27/11: "?" = só quando o portal não mandar o seu (o mapa do estoque libera a câmera para ler QR)
+		?Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
 	}}
 	log {{

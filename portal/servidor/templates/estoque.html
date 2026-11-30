@@ -13,7 +13,13 @@
     <div class="est-botoes">
       <button type="button" id="vGeral">Visão geral</button>
       <button type="button" id="vTopo">De cima</button>
+      <select id="filtroRua" class="est-filtro-rua" aria-label="Mostrar só uma rua">
+        <option value="0">Todas as ruas</option>
+        <option value="1">Rua 1</option><option value="2">Rua 2</option><option value="3">Rua 3</option>
+        <option value="4">Rua 4</option><option value="5">Rua 5</option><option value="6">Rua 6</option>
+      </select>
       <button type="button" id="recarregar" title="Ler de novo a planilha e as edições">Atualizar</button>
+      <button type="button" class="est-lerqr" data-lerqr="1" title="Ler a etiqueta com a câmera">📷 Ler QR</button>
       <button type="button" id="tirarSel" class="est-tirar" hidden title="Deixar o mapa sem posição escolhida">✕ Tirar seleção</button>
     </div>
     <div class="est-dica" id="dica" hidden></div>
@@ -41,15 +47,14 @@
     </nav>
 
     <div class="est-bloco est-ir">
-      <h2>Editar uma posição</h2>
-      <p class="est-fraco">Escolha a posição de um destes jeitos: clique num bloco do mapa, use o botão
-        <b>Editar</b> de um item nas listas das abas, ou escolha o endereço aqui.</p>
-      <div class="est-trio">
-        <div><label for="irRua">Rua</label><select id="irRua"></select></div>
-        <div><label for="irPredio">Prédio</label><select id="irPredio"></select></div>
-        <div><label for="irNivel">Nível</label><select id="irNivel"></select></div>
+      <h2>Código do produto</h2>
+      <div class="est-codigo">
+        <input id="irCodigo" list="codigos" placeholder="ex.: PA01LUM.0001" autocomplete="off" aria-label="Código do produto">
+        <datalist id="codigos"></datalist>
+        <button type="button" class="est-botao" id="irCodigoAbrir">Abrir</button>
       </div>
-      <button type="button" class="est-botao" id="irAbrir">Abrir a posição</button>
+      <button type="button" class="est-botao est-lerqr-grande" data-lerqr="1">📷 Ler QR code da etiqueta</button>
+      <p class="est-fraco"><a href="/estoque/etiquetas">Imprimir etiquetas com QR</a></p>
     </div>
 
     <div class="est-bloco" data-ctl="ocupacao">
@@ -61,8 +66,8 @@
     </div>
 
     <div class="est-bloco" data-ctl="busca" hidden>
-      <h2>Produto, sabor, marca ou ID</h2>
-      <input id="busca" type="search" list="sugestoes" placeholder="ex.: creatina, max protein, morango…" autocomplete="off">
+      <h2>Procurar pelo código</h2>
+      <input id="busca" type="search" list="sugestoes" placeholder="ex.: PA01LUM" autocomplete="off">
       <datalist id="sugestoes"></datalist>
       <div class="est-legenda"><span><i class="c-ciano"></i>onde está</span></div>
     </div>
@@ -99,8 +104,8 @@
 
     <div class="est-bloco" id="detalhe">
       <h2>Posição selecionada</h2>
-      <p class="est-fraco">Nenhuma posição escolhida. Clique num bloco do mapa, no botão Editar de um item das listas
-        ou escolha o endereço em "Editar uma posição".</p>
+      <p class="est-fraco">Nenhuma posição escolhida. Clique num bloco do mapa, leia o QR da etiqueta ou use o botão
+        Editar de um item das listas.</p>
     </div>
 
     <div class="est-bloco">
@@ -122,6 +127,12 @@
       <button type="submit" class="est-botao est-pri" id="editorOk">Salvar</button>
     </div>
   </form>
+</dialog>
+<dialog id="camera" class="est-editor est-camera">
+  <h2>Aponte para o QR da etiqueta</h2>
+  <div class="est-video"><video id="cameraVideo" playsinline muted></video><span class="est-mira"></span></div>
+  <p class="est-fraco" id="cameraMsg">Abrindo a câmera…</p>
+  <div class="est-editor-botoes"><button type="button" class="est-botao est-sec" id="cameraFechar">Fechar</button></div>
 </dialog>
 <div class="est-toast" id="toast" role="status" hidden></div>
 {% endblock %}

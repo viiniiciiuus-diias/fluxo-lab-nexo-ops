@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Etiquetas do estoque{% endblock %}
+{% block cabeca %}
+<link rel="stylesheet" href="/static/estoque/etiquetas.css">
+<script type="module" src="/static/estoque/etiquetas.js"></script>
+{% endblock %}
+{% block classe %}etq-pagina{% endblock %}
+{% block corpo %}
+<section class="etq-cab">
+  <h1>Etiquetas com QR code</h1>
+  <p>O empilhador aponta a câmera do celular para a etiqueta e o mapa do estoque abre já no item, pronto para
+    alterar a quantidade, mover ou tirar. Precisa estar no Wi-Fi da empresa e com o portal aberto no celular uma vez
+    (login). <a href="/estoque">Voltar ao mapa</a></p>
+  <form method="get" class="etq-filtros">
+    <label>Tipo
+      <select name="tipo">
+        <option value="produto"{% if tipo == 'produto' %} selected{% endif %}>Por produto (colar no produto/palete)</option>
+        <option value="posicao"{% if tipo == 'posicao' %} selected{% endif %}>Por posição (colar na prateleira)</option>
+      </select></label>
+    <label>Rua
+      <select name="rua"><option value="">todas</option>
+        {% for r in ruas %}<option value="{{ r }}"{% if rua == r %} selected{% endif %}>{{ r }}</option>{% endfor %}
+      </select></label>
+    <label>Código ou produto <input type="search" name="busca" value="{{ busca }}" placeholder="ex.: PA01LUM.0001"></label>
+    <button type="submit" class="botao">Mostrar</button>
+    <button type="button" class="botao" id="imprimir">Imprimir</button>
+  </form>
+  <p class="etq-info">{{ etiquetas|length }} etiqueta(s). Os QR codes levam a <b>{{ base }}</b>: se o endereço
+    deste computador na rede mudar, as etiquetas precisam ser impressas de novo (peça à TI um IP fixo para ele).
+    Na impressão, cada etiqueta tem 6,3 × 3,8 cm (3 por linha numa folha A4).</p>
+</section>
+<section class="etq-folha">
+  {% for e in etiquetas %}
+  <article class="etq">
+    <img src="{{ e.qr }}" alt="QR {{ e.codigo }}">
+    <div class="etq-txt">
+      {% if tipo == 'posicao' %}
+      <b class="etq-cod etq-end">{{ e.titulo }}</b>
+      <span>CD {{ e.cd }}</span>
+      <small>Rua {{ e.rua }} · Prédio {{ e.predio }} · Nível {{ e.nivel }}</small>
+      {% else %}
+      <b class="etq-cod">{{ e.codigo }}</b>
+      <span>{{ e.produto }}</span>
+      <small>{{ e.marca }}{% if e.sabor and e.sabor not in e.produto %} · {{ e.sabor }}{% endif %}</small>
+      {% endif %}
+    </div>
+  </article>
+  {% else %}
+  <p>Nenhuma etiqueta com esse filtro.</p>
+  {% endfor %}
+</section>
+{% endblock %}

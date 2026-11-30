@@ -1,0 +1,23 @@
+/* Etiquetas com QR code do estoque (27/11). Na tela: grade; na impressão: 6,3 x 3,8 cm, 3 por linha (A4). */
+main.etq-pagina { max-width: 1100px; }
+.etq-cab h1 { margin-bottom: .3rem; }
+.etq-filtros { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; margin: .8rem 0; }
+.etq-filtros label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; }
+.etq-info { font-size: .85rem; opacity: .8; }
+.etq-folha { display: grid; grid-template-columns: repeat(auto-fill, minmax(63mm, 1fr)); gap: 3mm; }
+.etq { display: flex; gap: 2.5mm; align-items: center; width: 63mm; height: 38mm; padding: 2.5mm; box-sizing: border-box;
+  background: #fff; color: #000; border: 1px dashed #999; border-radius: 2mm; overflow: hidden; break-inside: avoid; }
+.etq img { width: 27mm; height: 27mm; flex: none; image-rendering: pixelated; }
+.etq-txt { display: flex; flex-direction: column; gap: 1mm; min-width: 0; font-size: 7.5pt; line-height: 1.2; }
+.etq-txt span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.etq-cod { font-size: 9.5pt; white-space: nowrap; letter-spacing: -.01em; }
+.etq-end { font-size: 12pt; }
+.etq-txt small { font-size: 6.5pt; color: #333; }
+@media print {
+  @page { size: A4; margin: 8mm; }
+  body { background: #fff !important; }
+  header.topo, footer, .etq-cab, .faixa-homologacao { display: none !important; }
+  main.etq-pagina { max-width: none; padding: 0; margin: 0; }
+  .etq-folha { grid-template-columns: repeat(3, 63mm); gap: 0 2mm; }
+  .etq { border-color: #ccc; }
+}

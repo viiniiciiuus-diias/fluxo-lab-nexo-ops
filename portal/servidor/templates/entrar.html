@@ -17,6 +17,7 @@
       <input type="hidden" name="volta" value="{{ volta }}">
       <label>Usuário <input name="login" value="{{ login or '' }}" autocomplete="username" required autofocus maxlength="60"></label>
       <label>Senha <input name="senha" type="password" autocomplete="current-password" required maxlength="200"></label>
+      <label class="linha"><input type="checkbox" name="manter" value="1"> Manter conectado neste aparelho (até 12 h)</label>
       <button type="submit">Entrar</button>
     </form>
     <p class="nota">Esqueceu a senha? Peça ao administrador para redefinir.</p>

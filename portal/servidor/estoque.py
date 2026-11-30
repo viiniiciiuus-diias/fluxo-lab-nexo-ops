@@ -41,7 +41,7 @@ ESQUEMA = """
 CREATE TABLE ajustes (
     id INTEGER PRIMARY KEY,
     operacao INTEGER NOT NULL,          -- agrupa as linhas de uma mesma ação (mover = saída + entrada)
-    tipo TEXT NOT NULL,                 -- quantidade | tirar | colocar | mover_saida | mover_entrada
+    tipo TEXT NOT NULL,                 -- quantidade | tirar | sair | colocar | mover_saida | mover_entrada
     quando TEXT NOT NULL,
     usuario TEXT NOT NULL,
     ip TEXT NOT NULL DEFAULT '',
@@ -233,6 +233,16 @@ def _pos_valida(rua, predio, nivel):
         raise ErroEstoque(f"Posição inexistente: rua {rua}, prédio {predio}, nível {nivel}.")
 
 
+# 30/11 (usuário): o nível 1 é a saída do picking; gira o tempo todo e não é editado no mapa (nem como destino).
+NIVEL_PICKING = 1
+
+
+def _pos_editavel(rua, predio, nivel):
+    _pos_valida(rua, predio, nivel)
+    if nivel == NIVEL_PICKING:
+        raise ErroEstoque("O nível 1 é o picking (saída): não é editado no mapa. Escolha do nível 2 ao 5.")
+
+
 def estado(conn, base: dict) -> dict:
     """Planilha + edições abertas. Devolve itens atuais, quais posições foram editadas e as que pedem conferência."""
     atual = {}
@@ -297,15 +307,21 @@ def editar(conn, base, usuario, ip, dados) -> str:
     """
     tipo = dados.get("tipo", "")
     rua, predio, nivel = (_inteiro(dados.get(c)) or 0 for c in ("rua", "predio", "nivel"))
-    _pos_valida(rua, predio, nivel)
+    _pos_editavel(rua, predio, nivel)
     obs = _texto(dados.get("obs"))
     conn.execute("BEGIN IMMEDIATE")
     try:
         operacao = conn.execute("SELECT COALESCE(MAX(operacao), 0) + 1 FROM ajustes").fetchone()[0]
         onde = f"R{rua}·P{predio}·N{nivel}"
         if tipo == "colocar":
-            id_produto = _texto(dados.get("id_produto"))
-            cat = next((p for p in base["catalogo"] if p["id_produto"] and p["id_produto"] == id_produto), None)
+            id_produto = _texto(dados.get("id_produto")).upper()
+            # o mesmo ID aparece em maiúscula e minúscula na planilha: compara sem diferenciar (30/11)
+            cat = next((p for p in base["catalogo"] if p["id_produto"] and p["id_produto"].upper() == id_produto), None)
+            if cat is None:     # ID que está no estoque mas não no catálogo (etiqueta do produto, "Subir")
+                achado = next((i for i in base["itens"] if i["id_produto"].upper() == id_produto), None)
+                if achado:
+                    cat = {c: achado.get(c, "") for c in ("id_produto", "produto", "sabor", "marca", "categoria",
+                                                          "codigo_barras", "fornecedor")}
             if cat is None:
                 raise ErroEstoque("Escolha o produto na lista do catálogo (aba PRODUTOS 2.0).")
             q = _qtde(dados.get("qtde"), minimo=1)
@@ -333,9 +349,18 @@ def editar(conn, base, usuario, ip, dados) -> str:
             elif tipo == "tirar":
                 _gravar(conn, operacao, "tirar", usuario, ip, rua, predio, nivel, item, antes, None, obs)
                 resumo = f"tirou {item['produto']} {item['sabor']} de {onde} ({antes})"
+            elif tipo == "sair":
+                # 30/11 (QR do empilhador): sai uma quantidade da posição (vai para o picking/expedição).
+                # Saindo tudo (ou mais), o item deixa a posição.
+                q = _qtde(dados.get("qtde"), minimo=1)
+                if antes is not None and q > antes:
+                    raise ErroEstoque(f"Só há {antes} nessa posição.")
+                fica = (antes - q) if antes is not None else None
+                _gravar(conn, operacao, "sair", usuario, ip, rua, predio, nivel, item, antes, fica or None, obs)
+                resumo = f"saiu {q} de {item['produto']} {item['sabor']} de {onde}"
             elif tipo == "mover":
                 drua, dpred, dniv = (_inteiro(dados.get(c)) or 0 for c in ("d_rua", "d_predio", "d_nivel"))
-                _pos_valida(drua, dpred, dniv)
+                _pos_editavel(drua, dpred, dniv)
                 if (drua, dpred, dniv) == (rua, predio, nivel):
                     raise ErroEstoque("A posição de destino é a mesma de origem.")
                 total = antes or 0
@@ -359,7 +384,7 @@ def editar(conn, base, usuario, ip, dados) -> str:
 
 
 def marcar_recontagem(conn, usuario, rua, predio, nivel, motivo):
-    _pos_valida(rua, predio, nivel)
+    _pos_editavel(rua, predio, nivel)
     if conn.execute("SELECT 1 FROM recontagens WHERE rua=? AND predio=? AND nivel=? AND resolvido_em IS NULL",
                     (rua, predio, nivel)).fetchone():
         raise ErroEstoque("Essa posição já está marcada para recontar.")
@@ -411,6 +436,54 @@ def dados_do_mapa(conn, caminho_planilha=None) -> dict:
                       "marca": p["marca"]} for p in base["catalogo"] if p["id_produto"]],
         "avisos": base["avisos"], "linhas_em_branco": base["linhas_em_branco"],
     }
+
+
+def etiquetas(conn, caminho_planilha=None, tipo="produto", rua=None, filtro="") -> list[dict]:
+    """27/11 (logística): etiquetas com QR code para o empilhador abrir o item no celular sem procurar.
+
+    tipo "produto": uma etiqueta por ID de produto que está no estoque agora (planilha + edições), com quantas
+    posições e unidades tem. O QR leva ao mapa com ?codigo=<ID>: com uma posição só, abre a edição do item; com
+    várias, o celular mostra a lista para escolher. Vai colada no produto/palete e não fica velha se ele mudar de lugar.
+    tipo "posicao": uma etiqueta por posição (rua, prédio, nível), para colar na viga da prateleira; o QR leva a
+    ?pos=<rua>-<predio>-<nivel>. Nunca fica velha (a posição não muda), mostra o que está lá na hora.
+    """
+    est = estado(conn, planilha(caminho_planilha))
+    termo = _normal(filtro)
+    if tipo == "posicao":
+        por_pos = {}
+        for it in est["itens"]:
+            por_pos.setdefault((it["rua"], it["predio"], it["nivel"]), []).append(it)
+        saida = []
+        for r in range(1, RUAS + 1):
+            if rua and r != rua:
+                continue
+            for p in range(1, PREDIOS + 1):
+                for n in range(NIVEL_PICKING + 1, NIVEIS + 1):     # 30/11: o nível 1 (picking) não tem etiqueta
+                    itens = por_pos.get((r, p, n), [])
+                    texto = " ".join(f"{i['id_produto']} {i['produto']} {i['sabor']}" for i in itens)
+                    # endereço: só exato (o CD 234 não pode trazer o 2234); produto: pedaço do texto
+                    if termo and termo not in (f"{r}{p}{n}", f"{r}-{p}-{n}") and termo not in _normal(texto):
+                        continue
+                    saida.append({"rua": r, "predio": p, "nivel": n, "codigo": f"{r}-{p}-{n}",
+                                  "titulo": f"R{r} · P{p} · N{n}", "cd": f"{r}{p}{n}",
+                                  "itens": len(itens)})
+        return saida
+    produtos = {}
+    for it in est["itens"]:
+        cod = it["id_produto"].strip().upper()     # a planilha tem o mesmo ID em maiúscula e minúscula: uma etiqueta só
+        if not cod or (rua and it["rua"] != rua):
+            continue
+        e = produtos.setdefault(cod, {"codigo": cod, "produto": it["produto"], "sabor": it["sabor"],
+                                      "marca": it["marca"], "posicoes": set(), "qtde": 0})
+        e["posicoes"].add((it["rua"], it["predio"], it["nivel"]))
+        e["qtde"] += it["qtde"] or 0
+    saida = []
+    for e in sorted(produtos.values(), key=lambda e: (e["produto"], e["sabor"], e["codigo"])):
+        if termo and termo not in _normal(f"{e['codigo']} {e['produto']} {e['sabor']} {e['marca']}"):
+            continue
+        e["posicoes"] = len(e["posicoes"])
+        saida.append(e)
+    return saida
 
 
 def exportar_excel(conn, caminho_planilha=None) -> bytes:

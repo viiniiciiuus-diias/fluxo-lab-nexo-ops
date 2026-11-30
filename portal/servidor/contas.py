@@ -33,13 +33,13 @@ def falhas_do_ip(conn, ip):
         (ip, desde)).fetchone()[0]
 
 
-def _criar_sessao(conn, usuario, ip, navegador, etapa):
+def _criar_sessao(conn, usuario, ip, navegador, etapa, manter=False):
     token = secrets.token_urlsafe(32)
     conn.execute(
-        """INSERT INTO sessoes (token_hash, usuario_id, csrf, ip, navegador, etapa, criada_em, ultimo_uso)
-           VALUES (?,?,?,?,?,?,?,?)""",
+        """INSERT INTO sessoes (token_hash, usuario_id, csrf, ip, navegador, etapa, criada_em, ultimo_uso, manter)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
         (_hash_token(token), usuario["id"], secrets.token_urlsafe(24), ip, navegador[:200], etapa,
-         agora(), agora()))
+         agora(), agora(), 1 if manter else 0))
     return token
 
 
@@ -49,7 +49,7 @@ def _etapa_depois_da_senha(usuario):
     return "senha" if usuario["trocar_senha"] else "ok"
 
 
-def entrar(conn, login, senha, ip, navegador=""):
+def entrar(conn, login, senha, ip, navegador="", manter=False):
     """(situação, token). Situação: ok, 2fa, senha, invalido, bloqueado, ip_bloqueado.
 
     A mensagem para a pessoa é sempre genérica ("usuário ou senha inválidos"):
@@ -84,7 +84,7 @@ def entrar(conn, login, senha, ip, navegador=""):
         conn.execute("UPDATE usuarios SET senha_hash = ? WHERE id = ?", (senhas.gerar_hash(senha), usuario["id"]))
     conn.execute("UPDATE usuarios SET falhas_seguidas = 0, bloqueado_ate = NULL WHERE id = ?", (usuario["id"],))
     etapa = _etapa_depois_da_senha(usuario)
-    token = _criar_sessao(conn, usuario, ip, navegador, etapa)
+    token = _criar_sessao(conn, usuario, ip, navegador, etapa, manter)
     if etapa != "2fa":
         _login_completo(conn, usuario, ip)
     return etapa, token
@@ -98,7 +98,7 @@ def _login_completo(conn, usuario, ip):
 def sessao(conn, token, ip="", tocar=True):
     """Sessão aberta deste token (com dados do usuário) ou None.
 
-    Expira por tempo parado (30 min) e por tempo total (12 h)."""
+    Expira por tempo parado (30 min; 12 h com "Manter conectado") e por tempo total (12 h)."""
     if not token or len(token) > 100:
         return None
     s = conn.execute(
@@ -112,7 +112,8 @@ def sessao(conn, token, ip="", tocar=True):
     motivo = None
     if not s["ativo"]:
         motivo = "usuário desligado"
-    elif agora_ - _data(s["ultimo_uso"]) > timedelta(minutes=config.SESSAO_OCIOSA_MIN):
+    elif agora_ - _data(s["ultimo_uso"]) > timedelta(minutes=config.SESSAO_OCIOSA_MANTER_MIN if s["manter"]
+                                                     else config.SESSAO_OCIOSA_MIN):
         motivo = "tempo parado"
     elif agora_ - _data(s["criada_em"]) > timedelta(hours=config.SESSAO_MAXIMA_HORAS):
         motivo = "tempo máximo"

@@ -6,6 +6,7 @@ Caminho de um acesso pela rede:
   manda para /entrar. Dentro do painel, cada página pergunta a /interno/sessao
   o que o usuário pode ver (e isso fica no registro de acesso).
 """
+import html
 import io
 import secrets
 import socket
@@ -140,7 +141,28 @@ def criar_app(caminho_banco=None):
             s = contas.sessao(conn(), request.cookies.get(config.COOKIE_SESSAO), ip(), tocar=False)
             esperado = s["csrf"] if s else request.cookies.get(config.COOKIE_CSRF, "")
             if not esperado or not secrets.compare_digest(enviado, esperado):
+                if request.path == "/entrar":
+                    # 27/11: login com o código do formulário vencido/trocado (ex.: aberto pelo QR da câmera). Antes
+                    # dava "Sem permissão"; agora volta para o login com um código novo e um aviso.
+                    g.novo_csrf = secrets.token_urlsafe(24)
+                    return pagina("entrar.html", csrf=g.novo_csrf, volta=volta_segura(request.form.get("volta")),
+                                  erro="A tela de login tinha expirado. Digite usuário e senha de novo.",
+                                  login=request.form.get("login", "")[:60]), 400
                 abort(403)
+            return None
+        # 27/11: link aberto de FORA do navegador (QR lido pela câmera do celular, WhatsApp...). Nesse caso o
+        # navegador não manda os cookies do portal (são SameSite=Strict, de propósito) e a pessoa, mesmo logada,
+        # caía no login, que ainda recusava o formulário. Resposta: uma página mínima que recarrega o mesmo endereço
+        # "de dentro" do portal; aí os cookies vão normalmente. Só para abrir página (GET de navegação).
+        if (request.method == "GET" and request.headers.get("Sec-Fetch-Site") == "cross-site"
+                and request.headers.get("Sec-Fetch-Mode") == "navigate" and not request.path.startswith("/static/")):
+            destino = html.escape(volta_segura(request.full_path.rstrip("?")), quote=True)
+            resp = make_response(
+                '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
+                f'<meta http-equiv="refresh" content="0;url={destino}"><title>Abrindo…</title></head>'
+                f'<body><p>Abrindo o portal… <a href="{destino}">continuar</a></p></body></html>')
+            resp.headers["Content-Type"] = "text/html; charset=utf-8"
+            return resp
         return None
 
     @app.after_request
@@ -149,6 +171,10 @@ def criar_app(caminho_banco=None):
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "same-origin"
+        # 27/11: câmera só na página do mapa do estoque (botão "Ler QR"); no resto do portal, bloqueada.
+        # O Caddy só põe o padrão (tudo bloqueado) quando a resposta não trouxer este cabeçalho (painéis).
+        resp.headers["Permissions-Policy"] = ("camera=(self), microphone=(), geolocation=()" if g.get("camera")
+                                              else "camera=(), microphone=(), geolocation=()")
         # A biblioteca 3D (~700 KB, versão fixa) pode ficar guardada no navegador: celular abre mais rápido.
         resp.headers["Cache-Control"] = ("private, max-age=86400" if request.path.startswith("/static/vendor/")
                                          else "no-store")
@@ -180,7 +206,8 @@ def criar_app(caminho_banco=None):
             return pagina("entrar.html", csrf=csrf, volta=volta, erro=None)
         situacao, token = contas.entrar(conn(), request.form.get("login", "")[:60],
                                         request.form.get("senha", "")[:200], ip(),
-                                        request.headers.get("User-Agent", ""))
+                                        request.headers.get("User-Agent", ""),
+                                        manter=request.form.get("manter") == "1")
         if token is None:
             return pagina("entrar.html", csrf=csrf, volta=volta, erro=MENSAGENS_LOGIN[situacao],
                           login=request.form.get("login", "")[:60]), 401
@@ -498,6 +525,7 @@ def criar_app(caminho_banco=None):
     def estoque_mapa():
         s = g.sessao
         g.csp = CSP_ESTOQUE
+        g.camera = True
         registro.registrar(conn(), "pagina", s["login"], ip(), "portal/estoque")
         return pagina("estoque.html", pode_editar=config.EDITAR_ESTOQUE in s["permissoes"],
                       pode_encerrar=config.ADMIN in s["permissoes"])
@@ -546,6 +574,32 @@ def criar_app(caminho_banco=None):
     def estoque_encerrar():
         return _edicao(lambda: f"{estoque.encerrar_ajustes(conn_estoque(), g.sessao['login'])} edições encerradas "
                                "(planilha atualizada)", "estoque_encerrado")
+
+    # 27/11 (logística): etiquetas com QR code. O empilhador aponta a câmera do celular e o mapa abre já no item
+    # (por código do produto) ou na posição da prateleira, sem procurar pela descrição.
+    @app.route("/estoque/etiquetas")
+    @exige(config.VER_ESTOQUE)
+    def estoque_etiquetas():
+        g.csp = CSP_ESTOQUE
+        tipo = "posicao" if request.args.get("tipo") == "posicao" else "produto"
+        rua = estoque._inteiro(request.args.get("rua"))
+        rua = rua if rua and 1 <= rua <= estoque.RUAS else None
+        filtro = (request.args.get("busca") or "").strip()[:80]
+        try:
+            lista = estoque.etiquetas(conn_estoque(), app.config.get("ESTOQUE_PLANILHA"), tipo, rua, filtro)
+        except estoque.ErroEstoque as e:
+            abort(503, str(e))
+        # O QR leva o endereço pelo IP desta máquina (o celular não entende o nome do Windows)
+        cel = _endereco_celular()
+        base = cel["url"] if cel else request.host_url
+        param = "pos" if tipo == "posicao" else "codigo"
+        for e in lista:
+            url = f"{base}estoque?{param}={quote(e['codigo'], safe='')}"
+            e["qr"] = segno.make(url, error="m").svg_data_uri(border=1)
+        registro.registrar(conn(), "pagina", g.sessao["login"], ip(),
+                           f"portal/estoque/etiquetas {tipo} ({len(lista)})")
+        return pagina("estoque_etiquetas.html", etiquetas=lista, tipo=tipo, rua=rua, busca=filtro, base=base,
+                      ruas=range(1, estoque.RUAS + 1))
 
     @app.route("/estoque/excel")
     @exige(config.VER_ESTOQUE)
