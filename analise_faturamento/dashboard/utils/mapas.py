@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 
-from .visual import SEQUENCIAL  # escala do verde-azulado Lumora (23/11; antes "Blues")
+from .visual import SEQUENCIAL  # escala do azul-marinho e ciano Nexo Ops (23/11; antes "Blues")
 
 CENTRO_UF = {
     "AC": (-9.0, -70.5), "AL": (-9.6, -36.6), "AP": (1.4, -51.8), "AM": (-4.1, -64.7), "BA": (-12.5, -41.7),
@@ -97,7 +97,7 @@ def _mapa_estados(d, gj, uf, valor, rotulo_valor, altura):
     # estados sem venda: cinza, só com a divisa
     fig.add_trace(go.Choropleth(
         geojson=gj, featureidkey="properties.codarea", locations=sem["_cod"], z=[0] * len(sem),
-        colorscale=[[0, "#d9dce1" if claro else "#2b3240"], [1, "#d9dce1" if claro else "#2b3240"]],
+        colorscale=[[0, "#d9dce1" if claro else "#1E3554"], [1, "#d9dce1" if claro else "#1E3554"]],
         showscale=False, marker_line_color=linha, marker_line_width=0.8, text=sem[uf],
         hovertemplate="<b>%{text}</b><br>sem vendas no período<extra></extra>"))
     fig.add_trace(go.Choropleth(
@@ -145,7 +145,7 @@ def mapa_brasil(df, uf="uf_dest", valor="valor_total", rotulo_valor="Faturamento
     fig.update_traces(textposition="middle center", textfont=dict(size=11, color="white"),
                       marker=dict(line=dict(width=1, color="rgba(255,255,255,0.6)")))
     fig.update_geos(scope="south america", fitbounds="locations", showcountries=True,
-                    countrycolor="rgba(150,160,180,0.6)", showland=True, landcolor="rgba(40,48,62,1)",
+                    countrycolor="rgba(150,160,180,0.6)", showland=True, landcolor="rgba(18,34,58,1)",
                     showocean=False, showlakes=False, bgcolor="rgba(0,0,0,0)", showframe=False,
                     lataxis_range=[-34, 6], lonaxis_range=[-75, -33])
     fig.update_layout(height=altura, margin=dict(l=0, r=0, t=10, b=0), coloraxis_showscale=False,
@@ -221,7 +221,7 @@ def mapa_cidades(cidades, uf="SP", valor="notas", coluna="cidade", altura=520):
     fig.update_traces(textposition="top center", textfont=dict(size=10, color="#dfe6f0"),
                       marker=dict(line=dict(width=1, color="rgba(255,255,255,0.6)"), sizemin=6))
     fig.update_geos(scope="south america", showcountries=True, countrycolor="rgba(150,160,180,0.6)",
-                    showland=True, landcolor="rgba(40,48,62,1)", bgcolor="rgba(0,0,0,0)", showframe=False,
+                    showland=True, landcolor="rgba(18,34,58,1)", bgcolor="rgba(0,0,0,0)", showframe=False,
                     lataxis_range=[-25.5, -19.5], lonaxis_range=[-53.5, -44])
     fig.update_layout(height=altura, margin=dict(l=0, r=0, t=10, b=0), coloraxis_showscale=False,
                       paper_bgcolor="rgba(0,0,0,0)")

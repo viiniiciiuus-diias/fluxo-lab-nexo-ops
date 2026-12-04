@@ -1,9 +1,9 @@
-"""Visual Lumora dos painéis (23/11/2026), o mesmo do Portal Lumora.
+"""Visual Nexo Ops dos painéis (23/11/2026), o mesmo do Portal Nexo Ops.
 
-- Tema dos gráficos Plotly ("lumora"): fundo transparente, fonte do sistema (Segoe UI no
+- Tema dos gráficos Plotly ("nexo"): fundo transparente, fonte do sistema (Segoe UI no
   Windows, Roboto/Helvetica nos outros), separadores brasileiros e a paleta abaixo. O plotly express usa o
   `colorway` do tema padrão para pintar as séries; por isso um gráfico de uma
-  série só sai no verde-azulado Lumora sem precisar mudar a página.
+  série só sai no azul-marinho e ciano Nexo Ops sem precisar mudar a página.
 - CSS dos elementos do Streamlit que o config.toml não alcança: menu lateral,
   cards do st.metric, títulos.
 - `aplicar()` é chamado por `portal.exigir_acesso` no começo de toda página.
@@ -15,12 +15,12 @@
   conferir se a chave mudou. As cores do Streamlit vêm do config.toml ([theme.dark] e [theme.light]); as
   nossas (CSS e gráficos), daqui.
 
-Paleta categórica (ordem fixa, nunca reciclada): verde-azulado Lumora + os 7 tons da paleta
+Paleta categórica (ordem fixa, nunca reciclada): azul-marinho e ciano Nexo Ops + os 7 tons da paleta
 de referência da skill dataviz (modo escuro), reordenados e conferidos em 23/11 com
 um porte do validate_palette.js: pares vizinhos com distância >= 15 em visão normal
 e >= 8 com protanopia, deuteranopia e tritanopia; os 3 primeiros passam também em
 todos os pares (gráfico de dispersão). Portfólio: o vermelho da marca original virou
-verde-azulado e os verdes saíram da paleta (se confundiriam com ele).
+azul-marinho e ciano e os verdes saíram da paleta (se confundiriam com ele).
 
 Arquivo copiado de propósito nos dois painéis (um projeto não importa o outro).
 """
@@ -32,27 +32,27 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
-COOKIE_TEMA = "cr_tema"      # "claro" ou "escuro" (padrão: escuro, como era)
-PRIMARIA = "#0b7f78"         # verde-azulado Lumora (planos, barras, linha principal)
-PRIMARIA_ESCURA = "#085e59"            # verde-azulado escuro Lumora
-PRIMARIA_CLARA = "#3fd3c4"   # texto verde-azulado com contraste no fundo escuro
-FUNDO = "#0c0e13"
-CHAPA = "#151922"
-LINHA = "#2a303c"
-TEXTO = "#f2f3f5"
-FRACO = "#959eac"
-NEUTRO = "#8b94a3"           # barras de "sai do total" (cascata), referência
+COOKIE_TEMA = "cr_tema"      # "claro" ou "escuro" (portfólio: padrão claro)
+PRIMARIA = "#0B7383"         # azul-marinho e ciano Nexo Ops (planos, barras, linha principal)
+PRIMARIA_ESCURA = "#142B4A"            # azul-marinho Nexo Ops
+PRIMARIA_CLARA = "#20C5D8"   # texto azul-marinho e ciano com contraste no fundo escuro
+FUNDO = "#0B1626"
+CHAPA = "#12223A"
+LINHA = "#24395A"
+TEXTO = "#F4F7FA"
+FRACO = "#9FB0C6"
+NEUTRO = "#8A9BB2"           # barras de "sai do total" (cascata), referência
 
-PALETA = ["#14a89e", "#9085e9", "#c98500", "#d55181", "#3987e5", "#d95926", "#a3b33a", "#8d6e63"]
-# Sequencial (magnitude): um tom só, do quase-fundo ao verde-azulado claro.
-SEQUENCIAL = [[0.0, "#0f2e2c"], [0.35, "#0a5550"], [0.7, "#0b7f78"], [1.0, "#9be8df"]]
-SEQUENCIAL_CLARO = [[0.0, "#dcf5f2"], [0.35, "#8fd9d0"], [0.7, "#0b7f78"], [1.0, "#0a5550"]]
+PALETA = ["#168FA0", "#9085e9", "#c98500", "#d55181", "#3987e5", "#d95926", "#a3b33a", "#8d6e63"]
+# Sequencial (magnitude): um tom só, do quase-fundo ao azul-marinho e ciano claro.
+SEQUENCIAL = [[0.0, "#0F2236"], [0.35, "#0F3D5C"], [0.7, "#0B7383"], [1.0, "#8FE3EE"]]
+SEQUENCIAL_CLARO = [[0.0, "#DDF4F8"], [0.35, "#8ED8E3"], [0.7, "#0B7383"], [1.0, "#0F3D5C"]]
 FONTE = "'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif"
-LOGO = Path(__file__).with_name("logo-lumora.svg")
+LOGO = Path(__file__).with_name("logo-nexo-ops.svg")
 
 _eixo = dict(gridcolor="rgba(255,255,255,0.05)", linecolor=LINHA, tickcolor=LINHA, zeroline=False,
              color=FRACO, title_font=dict(size=12), tickfont=dict(size=11))
-pio.templates["lumora"] = go.layout.Template(layout=dict(
+pio.templates["nexo"] = go.layout.Template(layout=dict(
     colorway=PALETA,
     font=dict(family=FONTE, color="#dce1e8", size=12),
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
@@ -64,36 +64,36 @@ pio.templates["lumora"] = go.layout.Template(layout=dict(
     xaxis=_eixo, yaxis=_eixo,
     bargap=0.3, barcornerradius=3,
 ))
-# 24/11 (velocidade): "plotly_dark+lumora" fazia o Plotly misturar os dois temas a CADA gráfico (~240 ms cada;
+# 24/11 (velocidade): "plotly_dark+nexo" fazia o Plotly misturar os dois temas a CADA gráfico (~240 ms cada;
 # o clique na página Vendas gastava ~2 s nisso). Misturado uma vez e guardado com nome: ~60 ms por gráfico.
-pio.templates["lumora_escuro"] = pio.templates["plotly_dark+lumora"]
-pio.templates.default = "lumora_escuro"
+pio.templates["nexo_escuro"] = pio.templates["plotly_dark+nexo"]
+pio.templates.default = "nexo_escuro"
 
 # 25/11: o mesmo tema para o fundo claro (texto escuro, grade cinza clara)
-_eixo_claro = dict(gridcolor="rgba(0,0,0,0.07)", linecolor="#cfd5de", tickcolor="#cfd5de", zeroline=False,
-                   color="#5b6474", title_font=dict(size=12), tickfont=dict(size=11))
-pio.templates["lumora_claro_base"] = go.layout.Template(layout=dict(
+_eixo_claro = dict(gridcolor="rgba(0,0,0,0.07)", linecolor="#C9D3E0", tickcolor="#C9D3E0", zeroline=False,
+                   color="#4F6378", title_font=dict(size=12), tickfont=dict(size=11))
+pio.templates["nexo_claro_base"] = go.layout.Template(layout=dict(
     colorway=PALETA,
-    font=dict(family=FONTE, color="#2b3240", size=12),
+    font=dict(family=FONTE, color="#1E3554", size=12),
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
     separators=",.",
-    title=dict(font=dict(family=FONTE, size=16, color="#1b1f27"), x=0, xanchor="left"),
-    hoverlabel=dict(bgcolor="#ffffff", bordercolor="#cfd5de", font=dict(family=FONTE, color="#1b1f27", size=12)),
+    title=dict(font=dict(family=FONTE, size=16, color="#142B4A"), x=0, xanchor="left"),
+    hoverlabel=dict(bgcolor="#ffffff", bordercolor="#C9D3E0", font=dict(family=FONTE, color="#142B4A", size=12)),
     legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#3b4352")),
     colorscale=dict(sequential=SEQUENCIAL_CLARO, sequentialminus=SEQUENCIAL_CLARO),
     xaxis=_eixo_claro, yaxis=_eixo_claro,
     bargap=0.3, barcornerradius=3,
 ))
-pio.templates["lumora_claro"] = pio.templates["plotly_white+lumora_claro_base"]
+pio.templates["nexo_claro"] = pio.templates["plotly_white+nexo_claro_base"]
 
 
 def tema_escolhido():
-    """"claro" ou "escuro": o que a pessoa escolheu (cookie), padrão escuro."""
+    """"claro" ou "escuro": o que a pessoa escolheu (cookie), padrão claro."""
     try:
         valor = st.context.cookies.get(COOKIE_TEMA)
     except Exception:
         valor = None
-    return valor if valor in ("claro", "escuro") else "escuro"
+    return valor if valor in ("claro", "escuro") else "claro"   # portfólio: padrão claro (paleta Nexo Ops)
 
 
 def tema_ativo():
@@ -107,7 +107,7 @@ def tema_ativo():
 
 def template():
     """Nome do tema Plotly para o tema da tela."""
-    return "lumora_claro" if tema_ativo() == "claro" else "lumora_escuro"
+    return "nexo_claro" if tema_ativo() == "claro" else "nexo_escuro"
 
 
 FORMATO_DATA = "%d/%m/%Y"
@@ -280,9 +280,9 @@ _instalar_metric_com_ajuda()
 
 _CSS = """
 <style>
-:root { --cr-primaria: #0b7f78; --cr-primaria-escura: #085e59; --cr-primaria-clara: #3fd3c4; --cr-fundo: #0c0e13;
-  --cr-chapa: #151922; --cr-linha: #2a303c; --cr-texto: #f2f3f5; --cr-fraco: #959eac; color-scheme: dark;
-  --cr-lateral: #0f1218; --cr-link: #c9ced6; --cr-forte: #fff; }
+:root { --cr-primaria: #0B7383; --cr-primaria-escura: #142B4A; --cr-primaria-clara: #20C5D8; --cr-fundo: #0B1626;
+  --cr-chapa: #12223A; --cr-linha: #24395A; --cr-texto: #F4F7FA; --cr-fraco: #9FB0C6; color-scheme: dark;
+  --cr-lateral: #0D1B2F; --cr-link: #c9ced6; --cr-forte: #fff; }
 
 /* ---- menu lateral */
 section[data-testid="stSidebar"] { background: var(--cr-lateral); border-right: 1px solid var(--cr-linha); }
@@ -366,11 +366,11 @@ _JS_VERSAO = """
     fundo.setAttribute('aria-label', 'Portal atualizado');
     fundo.style.cssText = 'position:fixed;inset:0;z-index:1000003;display:flex;align-items:center;' +
       'justify-content:center;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);' +
-      'background:rgba(12,14,19,.45);font-family:"Segoe UI",Roboto,sans-serif;';
+      'background:rgba(11,22,38,.45);font-family:"Segoe UI",Roboto,sans-serif;';
     const caixa = document.createElement('div');
     caixa.style.cssText = 'max-width:420px;margin:16px;padding:24px 26px;border-radius:4px;' +
-      'background:var(--cr-chapa,#151922);color:var(--cr-texto,#f2f3f5);border:1px solid var(--cr-linha,#2a303c);' +
-      'border-top:3px solid var(--cr-primaria,#0b7f78);box-shadow:0 20px 60px rgba(0,0,0,.35);';
+      'background:var(--cr-chapa,#12223A);color:var(--cr-texto,#F4F7FA);border:1px solid var(--cr-linha,#24395A);' +
+      'border-top:3px solid var(--cr-primaria,#0B7383);box-shadow:0 20px 60px rgba(0,0,0,.35);';
     const titulo = document.createElement('div');
     titulo.textContent = 'Portal atualizado';
     titulo.style.cssText = 'font-size:20px;font-weight:600;margin-bottom:8px;';
@@ -381,7 +381,7 @@ _JS_VERSAO = """
     const botao = document.createElement('button');
     botao.textContent = 'Recarregar agora';
     botao.style.cssText = 'cursor:pointer;border:0;border-radius:3px;padding:10px 18px;font:600 14px inherit;' +
-      'font-family:inherit;color:#fff;background:var(--cr-primaria,#0b7f78);';
+      'font-family:inherit;color:#fff;background:var(--cr-primaria,#0B7383);';
     botao.onclick = () => location.reload();
     caixa.append(titulo, texto, botao);
     fundo.append(caixa);
@@ -443,11 +443,11 @@ _JS_TITULO_HOMOLOGACAO = """
 _CSS_CLARO = """
 <style>
 html:root { color-scheme: light;
-  --cr-fundo: #f6f7f9; --cr-chapa: #ffffff; --cr-linha: #d5d9e0; --cr-texto: #1b1f27; --cr-fraco: #5b6474;
-  --cr-primaria-clara: #085e59; --cr-lateral: #eef0f4; --cr-link: #2b3240; --cr-forte: #11151c;
-  --af-bg: #f6f7f9; --af-surface: #ffffff; --af-surface-2: #f0f2f5; --af-border: #d5d9e0; --af-border-hover: #b9c0cb;
-  --af-text: #1b1f27; --af-muted: #5b6474; --af-accent-claro: #085e59; --af-forte: #11151c; --af-apoio: #3b4352;
-  --af-cabecalho: rgba(246,247,249,0.85); }
+  --cr-fundo: #F4F7FA; --cr-chapa: #ffffff; --cr-linha: #D3DCE7; --cr-texto: #142B4A; --cr-fraco: #4F6378;
+  --cr-primaria-clara: #142B4A; --cr-lateral: #EAF0F6; --cr-link: #1E3554; --cr-forte: #0F2036;
+  --af-bg: #F4F7FA; --af-surface: #ffffff; --af-surface-2: #f0f2f5; --af-border: #D3DCE7; --af-border-hover: #B3C0D1;
+  --af-text: #142B4A; --af-muted: #4F6378; --af-accent-claro: #142B4A; --af-forte: #0F2036; --af-apoio: #3b4352;
+  --af-cabecalho: rgba(244,247,250,0.85); }
 </style>
 """
 
@@ -502,7 +502,7 @@ def homologacao():
 
 
 def aplicar():
-    """CSS e logo da Lumora; chamar no começo de toda página (portal.exigir_acesso já chama)."""
+    """CSS e logo da Nexo Ops; chamar no começo de toda página (portal.exigir_acesso já chama)."""
     st.html(_CSS)
     escolhido = tema_escolhido()
     if tema_ativo() == "claro":

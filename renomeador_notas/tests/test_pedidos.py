@@ -14,7 +14,7 @@ NOME_TOTVS = "TOTVS Manufatura (TOTVS) 02.9.0005.pdf"
 def texto_pedido(numero):
     # Texto sintético no formato do PDF do Protheus (sem dados reais)
     return (
-        "LUMORA DISTRIBUIDORA LTDA\n"
+        "NEXO OPS DISTRIBUIDORA LTDA\n"
         f"Pedido N° {numero}\nData: 30/10/2026\nCliente : 12345678 - CLIENTE EXEMPLO\n"
     )
 
@@ -39,10 +39,10 @@ def novo_renomeador(dry_run=False):
 
 def test_numero_do_pedido():
     assert pedidos.numero_do_pedido(texto_pedido(343164)) == "343164"
-    assert pedidos.numero_do_pedido("Pedido Nº 340485 Lumora") == "340485"
-    assert pedidos.numero_do_pedido("DANFE N. 281236 LUMORA") is None
-    assert pedidos.numero_do_pedido("Pedido N° 343164") is None  # não é da Lumora
-    assert pedidos.numero_do_pedido("LUMORA Pedido N° 1111 Pedido N° 2222") is None
+    assert pedidos.numero_do_pedido("Pedido Nº 340485 Nexo Ops") == "340485"
+    assert pedidos.numero_do_pedido("DANFE N. 281236 NEXO OPS") is None
+    assert pedidos.numero_do_pedido("Pedido N° 343164") is None  # não é da Nexo Ops
+    assert pedidos.numero_do_pedido("NEXO OPS Pedido N° 1111 Pedido N° 2222") is None
 
 
 def test_renomeia_pedido(tmp_path):
@@ -54,7 +54,7 @@ def test_renomeia_pedido(tmp_path):
 
 
 def test_pedido_repetido_vira_v2_e_nada_e_sobrescrito(tmp_path):
-    criar(tmp_path, "pedido_343164.pdf", "versao antiga LUMORA Pedido N° 343164")
+    criar(tmp_path, "pedido_343164.pdf", "versao antiga NEXO OPS Pedido N° 343164")
     criar(tmp_path, NOME_TOTVS, texto_pedido(343164))
     r, _ = novo_renomeador()
     r.varrer(str(tmp_path))

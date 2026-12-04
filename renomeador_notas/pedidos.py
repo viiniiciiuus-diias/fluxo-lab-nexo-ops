@@ -15,7 +15,7 @@ Por que VARREDURA e não monitoramento por eventos (watchdog)?
 Regras de segurança:
 - Nunca sobrescreve: se pedido_<n>.pdf já existe, o novo vira _v2, _v3...
 - Só renomeia (não move nem apaga nada).
-- Só mexe em PDF que seja pedido da Lumora; outros PDFs ficam como estão.
+- Só mexe em PDF que seja pedido da Nexo Ops; outros PDFs ficam como estão.
 - Só mexe em arquivo que terminou de ser gravado (tamanho e data parados).
 - DRY_RUN_PEDIDOS = True apenas registra no log o que faria.
 """
@@ -65,8 +65,8 @@ def ja_renomeado(nome):
 
 
 def numero_do_pedido(texto):
-    """Número do pedido, ou None se o texto não for de um pedido da Lumora."""
-    if not texto or "LUMORA" not in texto.upper():
+    """Número do pedido, ou None se o texto não for de um pedido da Nexo Ops."""
+    if not texto or "NEXO OPS" not in texto.upper():
         return None
     achados = set(RE_NUMERO.findall(texto))
     if len(achados) != 1:

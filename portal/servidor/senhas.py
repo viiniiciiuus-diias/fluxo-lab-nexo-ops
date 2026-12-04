@@ -21,7 +21,7 @@ _MAXMEM = 256 * 1024 * 1024
 OBVIAS = {
     "123456789012", "1234567890123", "123456789abc", "qwertyuiopas", "senha1234567",
     "senhasenha12", "password1234", "administrador", "admin1234567", "faturamento1",
-    "faturamento123", "faturamento2026", "lumora1", "lumora123", "lumora2026",
+    "faturamento123", "faturamento2026", "nexoops1", "nexoops123", "nexoops2026",
     "mudar123mudar", "trocarasenha", "abcdefghijkl", "aaaaaaaaaaaa", "000000000000",
     "111111111111", "iloveyou1234", "brasil123456", "flamengo1234", "corinthians1",
     "palmeiras123", "saopaulo1234", "qwerty123456", "asdfghjklçç1", "1q2w3e4r5t6y",

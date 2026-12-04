@@ -16,7 +16,7 @@ _MODELO = """
   <span id="{id}_msg"></span>
 </div>
 <style>
-.cr-imprimir button {{ background:#0b7f78; color:#fff; border:0; border-radius:8px; padding:0.45rem 0.9rem;
+.cr-imprimir button {{ background:#0B7383; color:#fff; border:0; border-radius:8px; padding:0.45rem 0.9rem;
   font: inherit; cursor:pointer; }}
 .cr-imprimir button:hover {{ filter: brightness(1.1); }}
 .cr-imprimir span {{ margin-left:0.6rem; opacity:0.75; font-size:0.85rem; }}

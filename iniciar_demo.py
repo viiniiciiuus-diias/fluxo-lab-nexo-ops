@@ -5,7 +5,7 @@ o Portal (Flask) e os dois painéis (Streamlit). Funciona no Windows, Linux e Ma
     python iniciar_demo.py --refazer  (gera os dados de novo antes)
 
 Endereços:
-    Portal Lumora      http://localhost:8600   (login: veja o README)
+    Portal Nexo Ops      http://localhost:8600   (login: veja o README)
     Faturamento        http://localhost:8601
     Frete Analytics    http://localhost:8602
 """

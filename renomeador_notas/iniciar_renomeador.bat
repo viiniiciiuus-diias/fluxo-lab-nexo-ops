@@ -1,5 +1,5 @@
 @echo off
-title Lumora - Renomeador de Notas (C:\TEMP)
+title Nexo Ops - Renomeador de Notas (C:\TEMP)
 
 cd /d "%~dp0"
 

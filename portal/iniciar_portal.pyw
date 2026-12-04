@@ -1,4 +1,4 @@
-"""Inicia o Portal Lumora sem nenhuma janela e cuida para que continue no ar.
+"""Inicia o Portal Nexo Ops sem nenhuma janela e cuida para que continue no ar.
 
 Sobe 4 programas escondidos e reinicia o que cair:
   - portal      login, menu e administração (127.0.0.1:8500)
@@ -43,7 +43,7 @@ def log(texto):
 
 def aviso(texto):
     """Caixa de mensagem sem travar o inicializador (o único aviso visível)."""
-    threading.Thread(target=lambda: ctypes.windll.user32.MessageBoxW(0, texto, "Portal Lumora", 0x30 | 0x40000),
+    threading.Thread(target=lambda: ctypes.windll.user32.MessageBoxW(0, texto, "Portal Nexo Ops", 0x30 | 0x40000),
                      daemon=True).start()
 
 
@@ -230,9 +230,9 @@ def main():
     ocupadas = [f"{n} ({p.d['porta']})" for n, p in todos.items() if porta_em_uso(p.d["porta"])]
     if ocupadas:
         log(f"portas já em uso: {', '.join(ocupadas)}")
-        aviso("Não foi possível iniciar o Portal Lumora: já tem programa usando a porta de "
-              + ", ".join(ocupadas) + ".\n\nFeche as janelas antigas dos painéis (Lumora - Dashboard..., "
-              "Lumora - Frete Analytics...) e abra o portal de novo.")
+        aviso("Não foi possível iniciar o Portal Nexo Ops: já tem programa usando a porta de "
+              + ", ".join(ocupadas) + ".\n\nFeche as janelas antigas dos painéis (Nexo Ops - Dashboard..., "
+              "Nexo Ops - Frete Analytics...) e abra o portal de novo.")
         return
     for nome in ("portal", "faturamento", "fretes", "caddy"):
         todos[nome].iniciar()
@@ -262,5 +262,5 @@ if __name__ == "__main__":
         main()
     except Exception as erro:  # pythonw não tem onde mostrar erro: vai para o log
         log(f"ERRO: {erro!r}")
-        aviso(f"Portal Lumora: erro ao iniciar ({erro}). Veja portal\\logs\\inicializador.log.")
+        aviso(f"Portal Nexo Ops: erro ao iniciar ({erro}). Veja portal\\logs\\inicializador.log.")
         sys.exit(1)

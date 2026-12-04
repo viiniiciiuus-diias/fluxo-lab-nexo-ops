@@ -133,7 +133,7 @@ RASTREIO = {
 }
 
 # Remetente (cabeçalho da mensagem de cotação)
-REMETENTE_NOME = "LUMORA"
+REMETENTE_NOME = "NEXO OPS"
 REMETENTE_CNPJ = "11.444.777/0001-61"
 REMETENTE_CEP = "07661625"
 

@@ -457,7 +457,7 @@ def test_transferencia_entra_no_nosso_carro(tmp_path):
         INSERT INTO itens VALUES (1, 'TRANSFERENCIA'), (2, 'BONIFICACAO');
     """)
     fat.executemany("INSERT INTO v_frete_nf VALUES (" + ",".join("?" * 17) + ")", [
-        (1050, "2026-11-19", "AUTORIZADA", 0, "LUMORA DISTRIBUIDORA LTDA", "11444777000242", "SAO PAULO", "SP",
+        (1050, "2026-11-19", "AUTORIZADA", 0, "NEXO OPS DISTRIBUIDORA LTDA", "11444777000242", "SAO PAULO", "SP",
          "1", 900.0, None, "", "1", None, None, None, CH),
         (1051, "2026-11-19", "AUTORIZADA", 0, "INFLUENCER", "123", "SAO PAULO", "SP", "1", 90.0, None, "", "9", 1, 1,
          None, CH),
@@ -474,7 +474,7 @@ def test_nosso_carro_sai_veiculo_no_lugar_da_placa(tmp_path):
     """25/11 (usuário): no nosso carro o campo é "Veículo" (o nome do cadastro já traz a placa)."""
     modelo = romaneio.preparar_modelo(_modelo(tmp_path / "real.docx"), tmp_path / "modelo.docx")
     nc = _textos(romaneio.gerar_docx(modelo, tmp_path / "nc.docx", romaneio.NOSSO_CARRO, "", date(2026, 11, 25),
-                                     _notas((281480, "LUMORA", 3, None)), "CAMINHÃO MENOR ABC1D23", "ANDRE"))
+                                     _notas((281480, "NEXO OPS", 3, None)), "CAMINHÃO MENOR ABC1D23", "ANDRE"))
     assert "Veículo: CAMINHÃO MENOR ABC1D23" in nc and "Placa do carro" not in nc
     tex = _textos(romaneio.gerar_docx(modelo, tmp_path / "t.docx", "TEX", "", date(2026, 11, 25),
                                       _notas((281481, "CLIENTE", 3, 1)), "XYZ9A87"))

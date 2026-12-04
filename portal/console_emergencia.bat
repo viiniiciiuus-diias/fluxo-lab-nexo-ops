@@ -1,5 +1,5 @@
 @echo off
-title Lumora - Console de emergencia do portal
+title Nexo Ops - Console de emergencia do portal
 
 rem Criar o administrador, redefinir senha, desligar 2 etapas, desbloquear.
 rem So funciona neste computador. A senha nao aparece ao digitar.

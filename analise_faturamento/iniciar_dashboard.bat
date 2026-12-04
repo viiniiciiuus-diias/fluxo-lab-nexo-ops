@@ -1,7 +1,7 @@
 @echo off
-title Lumora - Abrir painel de faturamento
+title Nexo Ops - Abrir painel de faturamento
 
-rem Desde 11/11 os paineis rodam escondidos pelo Portal Lumora (sem janela preta),
+rem Desde 11/11 os paineis rodam escondidos pelo Portal Nexo Ops (sem janela preta),
 rem com login, perfis e HTTPS. Este atalho so garante que o portal esta ligado
 rem e abre o endereco no navegador. O portal liga sozinho quando o Windows entra.
 rem Parar tudo: portal\parar_portal.pyw     Ver erros: portal\logs\

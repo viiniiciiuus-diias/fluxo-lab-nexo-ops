@@ -627,7 +627,7 @@ def voltar_a_considerar(conn, numeros):
 
 # Transporte próprio não vai para a aba Fretes (regra observada: sem
 # transportadora / carro próprio ficam fora).
-_PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "LUMORA")
+_PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "NEXO OPS")
 
 
 def numeros_nf_planilha(fretes):

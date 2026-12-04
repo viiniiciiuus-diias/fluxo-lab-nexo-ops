@@ -46,6 +46,6 @@ def conferir(segredo, digitado, ultimo_passo_usado=0, agora=None):
     return None
 
 
-def link_app(segredo, login, emissor="Portal Lumora"):
+def link_app(segredo, login, emissor="Portal Nexo Ops"):
     return (f"otpauth://totp/{quote(emissor)}:{quote(login)}?secret={segredo}"
             f"&issuer={quote(emissor)}&digits={DIGITOS}&period={PASSO}")

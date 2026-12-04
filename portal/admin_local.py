@@ -46,7 +46,7 @@ OPCOES = [("Criar administrador", "criar-admin", False), ("Redefinir senha", "re
 
 def menu():
     """Aberto com dois cliques (sem argumentos): pergunta o que fazer."""
-    print("Console de emergência do Portal Lumora (só funciona neste computador)")
+    print("Console de emergência do Portal Nexo Ops (só funciona neste computador)")
     print()
     for i, (texto, _, _) in enumerate(OPCOES, 1):
         print(f"  {i}. {texto}")

@@ -1,5 +1,5 @@
 @echo off
-title Lumora - demonstracao
+title Nexo Ops - demonstracao
 cd /d "%~dp0"
 if not exist .venv\Scripts\python.exe (
   echo Criando o ambiente Python - so na primeira vez...

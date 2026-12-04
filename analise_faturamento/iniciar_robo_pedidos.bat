@@ -1,5 +1,5 @@
 @echo off
-title Lumora - Robo de Pedidos (Protheus)
+title Nexo Ops - Robo de Pedidos (Protheus)
 
 cd /d "%~dp0"
 

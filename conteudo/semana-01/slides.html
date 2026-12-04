@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Semana 01 · Fluxo Lab apresenta o Nexo Ops</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Carrossel 1080 x 1350 (Instagram e LinkedIn). Gerar os PNGs: python conteudo/gerar_pecas.py semana-01 */
+  :root { --marinho: #142B4A; --ciano: #20C5D8; --claro: #F4F7FA; --ciano-texto: #0B7383; --fraco: #4F6378; --linha: #D3DCE7; }
+  body { margin: 0; background: #888; font-family: "IBM Plex Sans", "Segoe UI", sans-serif; }
+  .slide { width: 1080px; height: 1350px; box-sizing: border-box; padding: 96px 88px 84px; position: relative; overflow: hidden;
+    background: var(--claro); color: var(--marinho); margin: 0 0 40px; display: flex; flex-direction: column; }
+  .slide.escuro { background: var(--marinho); color: var(--claro); }
+  .rodape { margin-top: auto; display: flex; align-items: center; justify-content: space-between; font-size: 26px; color: var(--fraco); }
+  .escuro .rodape { color: #A9BCD3; }
+  .rodape img { height: 40px; }
+  .pagina { font-weight: 600; }
+  h1 { font-size: 104px; line-height: 1.02; letter-spacing: -0.03em; margin: 0 0 40px; font-weight: 700; }
+  h2 { font-size: 72px; line-height: 1.06; letter-spacing: -0.02em; margin: 0 0 32px; font-weight: 700; }
+  p { font-size: 36px; line-height: 1.45; margin: 0 0 24px; }
+  .escuro p { color: #D2DEEC; }
+  .fraco { color: var(--fraco); }
+  .ciano { color: var(--ciano); }
+  /* fluxo da capa */
+  .arquivos { display: grid; gap: 18px; margin: 10px 0 0; font: 500 30px/1.2 "IBM Plex Mono", Consolas, monospace; }
+  .arquivos span { padding: 18px 24px; border-radius: 12px; background: #1A3459; border: 2px solid #2D4A72; color: #E6EEF7; }
+  .linhas { width: 100%; height: 110px; display: block; margin: 8px 0; }
+  .no { display: flex; align-items: center; gap: 22px; padding: 24px 28px; border: 4px solid var(--ciano); border-radius: 18px; font-size: 46px; font-weight: 700; color: #fff; }
+  .no small { display: block; font-size: 26px; font-weight: 400; color: #A9BCD3; }
+  /* lista de perguntas */
+  .perguntas { list-style: none; padding: 0; margin: 20px 0 0; }
+  .perguntas li { font-size: 44px; line-height: 1.25; font-weight: 600; padding: 30px 0 30px 36px; border-left: 6px solid var(--ciano); margin: 0 0 26px; background: #fff; }
+  /* quatro sistemas */
+  .sistemas { display: grid; gap: 26px; margin-top: 10px; }
+  .sistemas div { background: #fff; border: 2px solid var(--linha); border-radius: 18px; padding: 28px 32px; }
+  .sistemas b { display: block; font-size: 42px; }
+  .sistemas span { font-size: 30px; color: var(--fraco); line-height: 1.35; }
+  /* telas reais */
+  .tela { border-radius: 16px; overflow: hidden; border: 2px solid var(--linha); box-shadow: 0 30px 60px -30px rgba(20, 43, 74, .55); background: #fff; }
+  .tela img { display: block; width: 100%; height: 600px; object-fit: none; object-position: var(--recorte, 0 0); }
+  /* recorte em tamanho real (1 px da captura = 1 px do slide): o texto continua legível no celular */
+  .selo { align-self: flex-start; display: inline-block; font-size: 24px; color: var(--ciano-texto); border: 2px solid var(--ciano-texto); border-radius: 999px; padding: 6px 18px; margin: 26px 0 0; }
+  .grande { font-size: 40px; line-height: 1.4; }
+  .link { font: 600 34px/1.3 "IBM Plex Sans", sans-serif; color: var(--ciano); word-break: break-all; }
+</style>
+</head>
+<body>
+
+<!-- 1. capa -->
+<section class="slide escuro" id="s1">
+  <h1>Arquivos soltos viram fluxo de trabalho.</h1>
+  <div class="arquivos">
+    <span>XML 000271234.xml</span>
+    <span>pedido_382114.pdf</span>
+    <span>FRETES MENSAIS.xlsx</span>
+  </div>
+  <svg class="linhas" viewBox="0 0 900 110" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M120 0 C 120 60, 450 50, 450 110" stroke="#20C5D8" stroke-width="5" fill="none" stroke-dasharray="14 14"/>
+    <path d="M450 0 V 110" stroke="#20C5D8" stroke-width="5" fill="none" stroke-dasharray="14 14"/>
+    <path d="M780 0 C 780 60, 450 50, 450 110" stroke="#20C5D8" stroke-width="5" fill="none" stroke-dasharray="14 14"/>
+  </svg>
+  <div class="no">
+    <svg width="72" height="72" viewBox="0 0 44 44" aria-hidden="true">
+      <path d="M12 32 C 20 32, 20 14, 30 14" fill="none" stroke="#20C5D8" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="11" cy="32" r="7" fill="#142B4A" stroke="#20C5D8" stroke-width="2"/>
+      <circle cx="32" cy="13" r="7" fill="#142B4A" stroke="#20C5D8" stroke-width="2"/>
+    </svg>
+    <div>Nexo Ops<small>sistemas de faturamento, fretes e logística</small></div>
+  </div>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab-claro.svg" alt="Fluxo Lab"><span class="pagina">1/7</span></div>
+</section>
+
+<!-- 2. o problema -->
+<section class="slide" id="s2">
+  <h2>No faturamento, cada pergunta abria várias pastas.</h2>
+  <ul class="perguntas">
+    <li>Esse pedido já virou nota fiscal?</li>
+    <li>Faltou o boleto de alguma nota?</li>
+    <li>Quanto custou o frete com cada transportadora?</li>
+  </ul>
+  <p class="fraco" style="margin-top:20px">XML, PDF de pedido, cotação por WhatsApp e planilha preenchida à mão. Nada conversava.</p>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab.svg" alt="Fluxo Lab"><span class="pagina">2/7</span></div>
+</section>
+
+<!-- 3. o que construí -->
+<section class="slide" id="s3">
+  <h2>Então comecei a construir sistemas que leem esses arquivos.</h2>
+  <div class="sistemas">
+    <div><b>Portal</b><span>login, perfis por página e registro de acesso</span></div>
+    <div><b>Análise de faturamento</b><span>importa os XMLs das notas a cada 5 minutos</span></div>
+    <div><b>Frete Analytics</b><span>cotações, romaneios e canhotos</span></div>
+    <div><b>Renomeador de notas</b><span>organiza os arquivos baixados pelo conteúdo</span></div>
+  </div>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab.svg" alt="Fluxo Lab"><span class="pagina">3/7</span></div>
+</section>
+
+<!-- 4. tela real: portal -->
+<section class="slide" id="s4">
+  <h2>Um endereço só, e cada perfil vê o que precisa.</h2>
+  <div class="tela" style="--recorte: -100px -70px"><img src="../../docs/prints/02_portal_inicio.png" alt="Portal Nexo Ops com os módulos liberados"></div>
+  <span class="selo">Captura da demonstração · dados fictícios</span>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab.svg" alt="Fluxo Lab"><span class="pagina">4/7</span></div>
+</section>
+
+<!-- 5. tela real: saúde dos dados -->
+<section class="slide" id="s5">
+  <h2>O sistema aponta o que está faltando.</h2>
+  <div class="tela" style="--recorte: -370px -300px"><img src="../../docs/prints/13_faturamento_saude_dos_dados.png" alt="Painel Saúde dos dados"></div>
+  <p class="grande" style="margin-top:28px">Números de nota pulados, boletos que não foram gerados e notas fora da planilha de fretes.</p>
+  <span class="selo" style="margin-top:0">Captura da demonstração · dados fictícios</span>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab.svg" alt="Fluxo Lab"><span class="pagina">5/7</span></div>
+</section>
+
+<!-- 6. tela real: fretes -->
+<section class="slide" id="s6">
+  <h2>E mostra se o frete escolhido foi o mais barato.</h2>
+  <div class="tela" style="--recorte: -370px -300px"><img src="../../docs/prints/20_fretes_analise.png" alt="Frete Analytics com indicadores das cotações"></div>
+  <p class="grande" style="margin-top:28px">Cada cotação fica registrada: quem respondeu, o valor, o prazo e qual foi escolhida.</p>
+  <span class="selo" style="margin-top:0">Captura da demonstração · dados fictícios</span>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab.svg" alt="Fluxo Lab"><span class="pagina">6/7</span></div>
+</section>
+
+<!-- 7. fechamento -->
+<section class="slide escuro" id="s7">
+  <h2>Nexo Ops é a versão para mostrar: mesmo código, dados fictícios.</h2>
+  <p>A partir de agora, o Fluxo Lab vai registrar toda semana o que eu construo e o que aprendo nos cursos.</p>
+  <p class="ciano" style="font-weight:600">Dá para abrir o sistema e entrar como visitante.</p>
+  <p class="link">viiniiciiuus-diias.github.io/lumora-faturamento-portfolio</p>
+  <div class="rodape"><img src="../../docs/logo-fluxo-lab-claro.svg" alt="Fluxo Lab"><span class="pagina">7/7</span></div>
+</section>
+
+</body>
+</html>

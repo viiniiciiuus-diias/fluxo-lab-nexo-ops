@@ -12,18 +12,18 @@ from .visual import FUNDO, PRIMARIA
 # =========================================================
 
 _COLORS = {
-    # Visual Lumora (23/11/2026): mesmos tons do Portal Lumora e de utils/visual.py.
-    "bg": "#0c0e13",
-    "surface": "#151922",
+    # Visual Nexo Ops (23/11/2026): mesmos tons do Portal Nexo Ops e de utils/visual.py.
+    "bg": "#0B1626",
+    "surface": "#12223A",
     "surface_2": "#1a1f29",
     "surface_3": "#1f2531",
-    "border": "#2a303c",
-    "border_hover": "#3a4252",
-    "text": "#f2f3f5",
-    "muted": "#959eac",
+    "border": "#24395A",
+    "border_hover": "#34496B",
+    "text": "#F4F7FA",
+    "muted": "#9FB0C6",
     "muted_2": "#6b7483",
-    "accent": "#0b7f78",
-    "accent_soft": "rgba(11, 127, 120,0.10)",
+    "accent": "#0B7383",
+    "accent_soft": "rgba(11, 115, 131,0.10)",
 }
 
 
@@ -31,27 +31,27 @@ _COLORS = {
 # CSS GLOBAL
 # =========================================================
 
-# Visual Lumora (23/11/2026). A assinatura é a inclinação da faixa do logo (-20 graus): um
-# traço verde-azulado inclinado no topo dos cards e sob o título. Sem MAIÚSCULAS espaçadas,
-# sem brilhos nem cards que "pulam" no hover: linhas de 1px e o verde-azulado como destaque.
+# Visual Nexo Ops (23/11/2026). A assinatura é a inclinação da faixa do logo (-20 graus): um
+# traço azul-marinho e ciano inclinado no topo dos cards e sob o título. Sem MAIÚSCULAS espaçadas,
+# sem brilhos nem cards que "pulam" no hover: linhas de 1px e o azul-marinho e ciano como destaque.
 _GLOBAL_CSS = """
 <style>
 
 :root {
     color-scheme: dark; /* barras de rolagem, calendário e listas do navegador também em escuro */
 
-    --af-bg: #0c0e13;
-    --af-surface: #151922;
+    --af-bg: #0B1626;
+    --af-surface: #12223A;
     --af-surface-2: #1a1f29;
-    --af-border: #2a303c;
-    --af-border-hover: #3a4252;
-    --af-text: #f2f3f5;
-    --af-muted: #959eac;
-    --af-accent: #0b7f78;
-    --af-accent-claro: #3fd3c4;
+    --af-border: #24395A;
+    --af-border-hover: #34496B;
+    --af-text: #F4F7FA;
+    --af-muted: #9FB0C6;
+    --af-accent: #0B7383;
+    --af-accent-claro: #20C5D8;
     --af-forte: #fff;           /* 25/11: números e títulos grandes (no claro, quase preto: visual.py) */
     --af-apoio: #b4bbc6;        /* texto de apoio dos cards e do menu */
-    --af-cabecalho: rgba(12,14,19,0.82);
+    --af-cabecalho: rgba(11,22,38,0.82);
     --af-display: "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 }
 
@@ -66,7 +66,7 @@ section[data-testid="stSidebar"] label,
 section[data-testid="stSidebar"] .stMarkdown p { color: var(--af-apoio); }
 section[data-testid="stSidebar"] hr { border-color: var(--af-border); }
 
-/* ---- botões secundários (o primário já é verde-azulado pelo tema) */
+/* ---- botões secundários (o primário já é azul-marinho e ciano pelo tema) */
 .stButton > button[kind="secondary"],
 .stFormSubmitButton > button[kind="secondaryFormSubmit"] {
     min-height: 40px;
@@ -131,7 +131,7 @@ hr { border-color: var(--af-border); }
     container-type: inline-size;   /* 24/11: o valor mede-se pela largura do card, não da tela */
     overflow: hidden;
 }
-.kpi-card::before { /* traço verde-azulado inclinado, como a faixa do logo */
+.kpi-card::before { /* traço azul-marinho e ciano inclinado, como a faixa do logo */
     content: ""; position: absolute; left: 18px; top: -1px; width: 36px; height: 3px;
     background: var(--af-accent); border-radius: 2px;
 }
@@ -202,13 +202,13 @@ def granularidade_periodo(inicio, fim):
 
 
 def estilizar_linha_suave(fig, cor=PRIMARIA):
-    """Mesmo estilo do gráfico principal: linha, marcadores e área suave (verde-azulado Lumora)."""
+    """Mesmo estilo do gráfico principal: linha, marcadores e área suave (azul-marinho e ciano Nexo Ops)."""
     fig.update_traces(
         mode="lines+markers",
         line=dict(color=cor, width=2.5, shape="spline"),
         marker=dict(size=8, color=cor, line=dict(color=FUNDO, width=2)),
         fill="tozeroy",
-        fillcolor="rgba(11, 127, 120,0.08)",
+        fillcolor="rgba(11, 115, 131,0.08)",
     )
     fig.update_layout(hovermode="x")
     fig.update_xaxes(showgrid=False)
@@ -268,15 +268,15 @@ def _template_da_tela():
 
 def aplicar_tema(fig, height=None):
     """
-    Aplica o padrão visual dos gráficos Plotly (tema "lumora" de utils/visual.py:
-    fonte do sistema, fundo transparente, grade discreta, paleta Lumora, 1.234,56).
+    Aplica o padrão visual dos gráficos Plotly (tema "nexo" de utils/visual.py:
+    fonte do sistema, fundo transparente, grade discreta, paleta Nexo Ops, 1.234,56).
 
     Mantida aqui porque outras páginas do projeto
     podem importar esta função diretamente.
     """
 
     fig.update_layout(
-        template=_template_da_tela(),   # lumora_escuro ou lumora_claro, já misturados em visual.py (25/11)
+        template=_template_da_tela(),   # nexo_escuro ou nexo_claro, já misturados em visual.py (25/11)
         height=height,
         margin=dict(l=20, r=20, t=20, b=20),
         transition=dict(duration=250, easing="cubic-in-out"),

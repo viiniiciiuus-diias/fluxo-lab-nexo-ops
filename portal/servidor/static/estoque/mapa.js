@@ -42,11 +42,11 @@ function lerCores() {
   });
   COR.apagado = COR.fundo.clone().lerp(COR.vazio, 0.45);
   COR.sel = new THREE.Color(0xffffff);
-  // 26/11: marcador da posição escolhida no verde-azulado do portal (aparece no tema claro e no escuro)
-  COR.marcador = new THREE.Color("#0b7f78");
+  // 26/11: marcador da posição escolhida no azul-marinho e ciano do portal (aparece no tema claro e no escuro)
+  COR.marcador = new THREE.Color("#0B7383");
   COR.hover = cor("--texto");
-  COR.chapa = getComputedStyle(raiz).getPropertyValue("--chapa").trim() || "#151922";
-  COR.textoForte = getComputedStyle(raiz).getPropertyValue("--texto").trim() || "#f2f3f5";
+  COR.chapa = getComputedStyle(raiz).getPropertyValue("--chapa").trim() || "#12223A";
+  COR.textoForte = getComputedStyle(raiz).getPropertyValue("--texto").trim() || "#F4F7FA";
 }
 
 // ------------------------------------------------------------------ cena 3D
@@ -126,7 +126,7 @@ function montarCena() {
   alvos.computeBoundingBox();
   scene.add(alvos);
 
-  // Posição escolhida: contorno + pino verde-azulado com o endereço, desenhados POR CIMA de tudo (depthTest false),
+  // Posição escolhida: contorno + pino azul-marinho e ciano com o endereço, desenhados POR CIMA de tudo (depthTest false),
   // então aparecem mesmo atrás de outras prateleiras.
   const sobreTudo = (m) => { m.depthTest = false; m.transparent = true; return m; };
   const contorno = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 0.92, 1.06));
@@ -188,7 +188,7 @@ function rotulo(txt, corTexto, largura = 256, sobreTudo = false) {
   s.scale.set(2.6 * largura / 256, 0.98, 1); return s;
 }
 
-// Marca a posição escolhida: contorno no bloco e pino verde-azulado saindo do alto da prateleira, com o endereço.
+// Marca a posição escolhida: contorno no bloco e pino azul-marinho e ciano saindo do alto da prateleira, com o endereço.
 function marcar(p) {
   if (!selCaixa) return;
   if (selRotulo) { scene.remove(selRotulo); selRotulo.material.map.dispose(); selRotulo.material.dispose(); selRotulo = null; }
@@ -220,7 +220,7 @@ function focar(alvo, dist, dir = new THREE.Vector3(1, 0.8, 1.1)) {
 }
 const visaoGeral = () => focar(centro, matchMedia("(max-width: 820px)").matches ? 78 : 62, new THREE.Vector3(-0.9, 0.75, 1));
 // 26/11: câmera alta e um pouco afastada, de lado e de frente para o corredor: vê a posição por cima da rua
-// vizinha (a de antes ficava baixa demais e entrava no corredor). O pino verde-azulado mostra onde está.
+// vizinha (a de antes ficava baixa demais e entrava no corredor). O pino azul-marinho e ciano mostra onde está.
 function focarPos(p) {
   const alvo = new THREE.Vector3(xRua(p.rua), yNiv(p.nivel), zPred(p.predio));
   const lado = p.rua === NR ? -1 : 1;

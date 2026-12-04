@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190 57" width="190" height="57" role="img" aria-label="Nexo Ops">
+  <title>Nexo Ops</title>
+  <!-- símbolo: dois nós ligados (o "nexo" entre o documento e a tela). Cores legíveis no tema claro e no escuro. -->
+  <g transform="translate(6 10)">
+    <path d="M10 28 C 18 28, 18 10, 28 10" fill="none" stroke="#20C5D8" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="9" cy="28" r="8" fill="#142B4A" stroke="#20C5D8" stroke-width="2"/>
+    <circle cx="31" cy="10" r="8" fill="#142B4A" stroke="#20C5D8" stroke-width="2"/>
+    <circle cx="9" cy="28" r="3" fill="#20C5D8"/>
+    <circle cx="31" cy="10" r="3" fill="#20C5D8"/>
+  </g>
+  <text x="54" y="37" font-family="'IBM Plex Sans', 'Segoe UI', Roboto, Arial, sans-serif" font-size="25" font-weight="700"
+        fill="#0B7383">Nexo<tspan fill="#168FA0" font-weight="500"> Ops</tspan></text>
+</svg>

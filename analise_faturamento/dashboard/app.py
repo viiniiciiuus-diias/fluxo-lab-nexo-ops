@@ -446,8 +446,8 @@ if faturamento:
             textposition="outside",
             connector={"line": {"color": "rgba(255,255,255,0.15)"}},
             increasing={"marker": {"color": "#3987e5"}},
-            decreasing={"marker": {"color": "#8b94a3"}},
-            totals={"marker": {"color": "#0b7f78"}},
+            decreasing={"marker": {"color": "#8A9BB2"}},
+            totals={"marker": {"color": "#0B7383"}},
         )
     )
     aplicar_tema(fig_comp, height=380)
@@ -539,20 +539,20 @@ if not fat_data.empty:
             y=fat_data["valor_total"],
             mode="lines+markers",
             line=dict(
-                color="#0b7f78",
+                color="#0B7383",
                 width=2.5,
                 shape="spline",
             ),
             marker=dict(
                 size=6,
-                color="#0b7f78",
+                color="#0B7383",
                 line=dict(
-                    color="#0c0e13",
+                    color="#0B1626",
                     width=2,
                 ),
             ),
             fill="tozeroy",
-            fillcolor="rgba(11, 127, 120,0.08)",
+            fillcolor="rgba(11, 115, 131,0.08)",
             hovertemplate=(
                 f"<b>{hover_label}</b>: %{{x|{hover_fmt}}}"
                 "<br>"
@@ -652,7 +652,7 @@ with col_graf1:
 
         fig_prod.update_traces(
             marker=dict(
-                color="#0b7f78",
+                color="#0B7383",
                 line=dict(width=0),
             ),
             hovertemplate=(
@@ -730,7 +730,7 @@ with col_graf2:
 
         fig_cli.update_traces(
             marker=dict(
-                color="#0b7f78",
+                color="#0B7383",
                 line=dict(width=0),
             ),
             hovertemplate=(
@@ -829,7 +829,7 @@ if (
 
     fig_uf.update_traces(
         marker=dict(
-            color="#0b7f78",
+            color="#0B7383",
             line=dict(width=0),
         ),
         hovertemplate=(

@@ -1,18 +1,18 @@
-/* Portal Lumora (versão do portfólio).
-   Planos verde-azulados e feixes de linhas finas; no sistema original os planos eram inclinados
+/* Portal Nexo Ops (versão do portfólio).
+   Planos azul-marinho e cianos e feixes de linhas finas; no sistema original os planos eram inclinados
    (a faixa do logo) e vermelhos. Fonte do sistema (nada é baixado; a CSP continua sem font-src).
    Sem JavaScript. */
 :root {
-  --asfalto: #0c0e13;      /* fundo (mesmo tom dos painéis Streamlit) */
-  --chapa: #151922;        /* superfícies */
-  --chapa-2: #1c212c;      /* hover */
-  --linha: #2a303c;        /* linhas de 1px */
-  --linha-forte: #3a4252;
-  --texto: #f2f3f5;
-  --fraco: #959eac;
-  --primaria: #0b7f78;     /* verde-azulado Lumora: planos e botões */
-  --primaria-escura: #085e59;        /* verde-azulado escuro Lumora */
-  --primaria-clara: #3fd3c4; /* texto/link verde-azulado com contraste no escuro */
+  --asfalto: #0B1626;      /* fundo (mesmo tom dos painéis Streamlit) */
+  --chapa: #12223A;        /* superfícies */
+  --chapa-2: #1A2D48;      /* hover */
+  --linha: #24395A;        /* linhas de 1px */
+  --linha-forte: #34496B;
+  --texto: #F4F7FA;
+  --fraco: #9FB0C6;
+  --primaria: #0B7383;     /* azul-marinho e ciano Nexo Ops: planos e botões */
+  --primaria-escura: #142B4A;        /* azul-marinho Nexo Ops */
+  --primaria-clara: #20C5D8; /* texto/link azul-marinho e ciano com contraste no escuro */
   --verde: #3dd68c;
   --ambar: #ffb547;
   --inclinacao: 0deg;   /* portfólio: sem a faixa inclinada do visual original */
@@ -22,11 +22,11 @@
 }
 /* 25/11 (usuário): tema claro, escolhido no rodapé ou no menu dos painéis (cookie cr_tema) */
 html[data-tema="claro"] {
-  --asfalto: #f6f7f9; --chapa: #ffffff; --chapa-2: #eef0f4; --linha: #d5d9e0; --linha-forte: #b9c0cb;
-  --texto: #1b1f27; --fraco: #5b6474; --primaria-clara: #085e59; --verde: #12804f; --ambar: #9a6200;
+  --asfalto: #F4F7FA; --chapa: #ffffff; --chapa-2: #EAF0F6; --linha: #D3DCE7; --linha-forte: #B3C0D1;
+  --texto: #142B4A; --fraco: #4F6378; --primaria-clara: #142B4A; --verde: #12804f; --ambar: #9a6200;
   color-scheme: light;
 }
-html[data-tema="claro"] main.centro > .cartao { box-shadow: 0 20px 50px rgba(20, 30, 50, .12); }
+html[data-tema="claro"] main.centro > .cartao { box-shadow: 0 20px 50px rgba(20, 43, 74, .12); }
 html[data-tema="claro"] input:hover, html[data-tema="claro"] select:hover { border-color: #9aa3b1; }
 * { box-sizing: border-box; }
 html { background: var(--asfalto); }
@@ -63,7 +63,7 @@ b, strong { font-weight: 600; }
 /* --------------------------------------------------------------- barra do topo */
 .topo { display: flex; align-items: center; gap: 28px; padding: 0 24px; min-height: 64px;
   border-bottom: 1px solid var(--linha); background: var(--asfalto); flex-wrap: wrap; position: relative; }
-.topo::after { /* fio verde-azulado inclinado que "sai" do logo */
+.topo::after { /* fio azul-marinho e ciano inclinado que "sai" do logo */
   content: ""; position: absolute; left: 24px; bottom: -1px; width: 132px; height: 2px; background: var(--primaria);
   transform: skewX(var(--inclinacao)); }
 .marca { display: block; line-height: 0; padding: 10px 0; }
@@ -87,14 +87,14 @@ main.centro { position: relative; max-width: none; display: flex; align-items: c
   overflow: hidden; isolation: isolate; padding: 48px 24px; }
 main.centro::before, main.centro::after { content: ""; position: absolute; top: -10%; bottom: -10%;
   transform: skewX(var(--inclinacao)); z-index: -1; pointer-events: none; }
-main.centro::before { /* plano verde-azulado */
+main.centro::before { /* plano azul-marinho e ciano */
   left: -24%; width: 56%; background: linear-gradient(170deg, var(--primaria) 0%, var(--primaria) 55%, var(--primaria-escura) 100%); }
 main.centro::after { /* feixe de linhas finas, paralelo ao plano */
   left: 33%; width: 190px;
-  background: repeating-linear-gradient(90deg, rgba(63, 211, 196, .55) 0 1px, transparent 1px 15px); }
+  background: repeating-linear-gradient(90deg, rgba(32, 197, 216, .55) 0 1px, transparent 1px 15px); }
 .palco { width: 100%; max-width: 1120px; display: grid; grid-template-columns: 1fr 420px; gap: 56px; align-items: center; }
 .chamada { color: #fff; }
-.chamada p.titulo-portal { color: #fff; font-family: var(--display); font-weight: 700; font-size: clamp(64px, 10vw, 148px);
+.chamada p.titulo-portal { color: #fff; font-family: var(--display); font-weight: 700; font-size: clamp(52px, 7.4vw, 112px);   /* portfólio: "Nexo Ops" é mais longo que o nome antigo */
   line-height: .86; letter-spacing: -.02em; margin: 0; transform-origin: left bottom; }
 .chamada .linha-fina { display: block; width: min(340px, 70%); height: 1px; background: rgba(255, 255, 255, .7);
   margin: 28px 0 16px; }
@@ -253,7 +253,7 @@ ol li { margin: 8px 0; }
 .demo-acesso code { font-size: 12.5px; }
 
 /* Portfólio: entrar como visitante (um clique) */
-.demo-visitante { margin: 6px 0 4px; } .demo-visitante button { width: 100%; }
+.demo-visitante { margin: 6px 0 4px; } .demo-visitante button { width: 100%; margin-left: 0; }
 .demo-visitante .nota { margin: 6px 0 0; }
 .ou { display: flex; align-items: center; gap: 10px; color: var(--fraco); font-size: 13px; margin: 14px 0 6px; }
 .ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--linha); }
