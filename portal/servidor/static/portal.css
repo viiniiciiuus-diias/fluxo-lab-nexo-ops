@@ -251,3 +251,9 @@ ol li { margin: 8px 0; }
 .demo-acesso { margin-top: 18px; padding: 12px 14px; border: 1px dashed var(--primaria-clara); border-radius: 8px; font-size: 13.5px; }
 .demo-acesso p { margin: 6px 0; } .demo-acesso ul { margin: 6px 0 0; padding-left: 18px; } .demo-acesso li { margin: 3px 0; }
 .demo-acesso code { font-size: 12.5px; }
+
+/* Portfólio: entrar como visitante (um clique) */
+.demo-visitante { margin: 6px 0 4px; } .demo-visitante button { width: 100%; }
+.demo-visitante .nota { margin: 6px 0 0; }
+.ou { display: flex; align-items: center; gap: 10px; color: var(--fraco); font-size: 13px; margin: 14px 0 6px; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--linha); }

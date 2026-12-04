@@ -149,6 +149,12 @@ def criar_app(caminho_banco=None):
                                   erro="A tela de login tinha expirado. Digite usuário e senha de novo.",
                                   login=request.form.get("login", "")[:60]), 400
                 abort(403)
+            # Portfólio: na demonstração PUBLICADA (qualquer pessoa entra como visitante), ninguém pode trancar a
+            # demo para os outros: trocar senha, ligar 2 etapas e mexer em usuários/perfis ficam só para ver.
+            if config.DEMO_PUBLICO and request.path.startswith(("/trocar-senha", "/seguranca", "/admin/")):
+                return render_template("erro.html", sessao=sessao_atual(), titulo="Bloqueado na demonstração",
+                                       texto="Na demonstração pública esta alteração fica desligada, para nenhum "
+                                             "visitante trancar a demo dos outros. No sistema real ela funciona."), 403
             return None
         # 27/11: link aberto de FORA do navegador (QR lido pela câmera do celular, WhatsApp...). Nesse caso o
         # navegador não manda os cookies do portal (são SameSite=Strict, de propósito) e a pessoa, mesmo logada,
@@ -284,7 +290,7 @@ def criar_app(caminho_banco=None):
             if permissao in s["permissoes"]:
                 grupos.setdefault(grupo, []).append({"titulo": titulo, "descricao": descricao, "url": url})
         servicos = None
-        if config.ADMIN in s["permissoes"]:
+        if config.ADMIN in s["permissoes"] and not config.DEMO:   # demo: painéis em outro servidor, não nesta máquina
             servicos = {nome: _porta_aberta(porta) for nome, porta in config.APPS.items()}
         return pagina("inicio.html", grupos=grupos, servicos=servicos,
                       pode_alterar=config.ALTERAR_DADOS in s["permissoes"], celular=_endereco_celular())

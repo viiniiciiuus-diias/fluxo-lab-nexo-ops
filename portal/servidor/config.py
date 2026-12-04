@@ -17,6 +17,8 @@ LOGS = RAIZ / "logs"
 # Na empresa o portal fica atrás do Caddy (HTTPS) e os painéis só respondem por ele; ver README.
 DEMO = os.environ.get("CR_DEMO") == "1"
 DEMO_SENHA = os.environ.get("CR_DEMO_SENHA") or "Lumora#Portfolio2026"   # documentada no README (dados fictícios)
+# Demonstração publicada na internet: bloqueia o que deixaria um visitante trancar a demo para os outros.
+DEMO_PUBLICO = DEMO and os.environ.get("CR_DEMO_PUBLICO") == "1"
 # Endereço interno (só esta máquina). O Caddy é a única porta de entrada da rede.
 # CR_PORTAL_HOST=0.0.0.0 só para publicar a demonstração (ex.: Render).
 HOST = os.environ.get("CR_PORTAL_HOST") or "127.0.0.1"

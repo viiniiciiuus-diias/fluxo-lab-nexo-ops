@@ -173,8 +173,10 @@ def aviso_demonstracao():
     if os.environ.get("CR_DEMO") != "1":
         return
     endereco = os.environ.get("CR_URL_PORTAL") or "http://localhost:8600/"
+    vitrine = os.environ.get("CR_URL_VITRINE") or "https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/"
     with st.sidebar:
-        st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Lumora]({endereco})")
+        st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Lumora]({endereco})"
+                f" · [Sobre o projeto]({vitrine})")
 
 
 def exigir_acesso(arquivo):

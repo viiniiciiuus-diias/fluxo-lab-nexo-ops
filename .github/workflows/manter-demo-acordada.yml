@@ -1,0 +1,37 @@
+# Mantém a demonstração online acordada (planos gratuitos dormem sem visitas). Ver demo/manter_acordada.py.
+# Obs.: o GitHub desliga workflows agendados depois de 60 dias sem nenhum commit no repositório;
+# se a demo voltar a dormir, reative em Actions > "Manter a demo acordada" > Enable workflow.
+name: Manter a demo acordada
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"     # portal (Render dorme depois de ~15 min sem visitas)
+    - cron: "17 */4 * * *"     # painéis (Streamlit Cloud dorme depois de horas sem visitas)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portal:
+    if: github.event.schedule != '17 */4 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python demo/manter_acordada.py portal
+
+  paineis:
+    if: github.event.schedule == '17 */4 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright==1.49.1 && python -m playwright install --with-deps chromium
+      - run: python demo/manter_acordada.py paineis
