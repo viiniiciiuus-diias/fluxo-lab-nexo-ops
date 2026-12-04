@@ -2,7 +2,7 @@
 # Endereços dos painéis publicados no Streamlit Community Cloud.
 services:
   - type: web
-    name: portal-lumora-demo
+    name: portal-nexo-ops
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -19,6 +19,6 @@ services:
       - key: PYTHON_VERSION
         value: 3.14.4
       - key: CR_URL_FATURAMENTO
-        value: https://lumora-faturamento.streamlit.app/
+        value: https://nexo-ops-faturamento.streamlit.app/
       - key: CR_URL_FRETES
-        value: https://lumora-fretes.streamlit.app/
+        value: https://nexo-ops-fretes.streamlit.app/

@@ -15,9 +15,9 @@ import sys
 import time
 import urllib.request
 
-PORTAL = "https://portal-lumora-demo.onrender.com/entrar"
-PAINEIS = {"faturamento": ("https://lumora-faturamento.streamlit.app/", "Visão geral"),
-           "fretes": ("https://lumora-fretes.streamlit.app/", "Frete Analytics")}
+PORTAL = "https://portal-nexo-ops.onrender.com/entrar"
+PAINEIS = {"faturamento": ("https://nexo-ops-faturamento.streamlit.app/", "Visão geral"),
+           "fretes": ("https://nexo-ops-fretes.streamlit.app/", "Frete Analytics")}
 
 
 def portal():

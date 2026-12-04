@@ -11,7 +11,7 @@
 
 [English version](README.en.md)
 
-## ▶ Comece aqui: https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/
+## ▶ Comece aqui: https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/
 
 Uma página só, que abre na hora (inclusive no celular), com o que cada sistema faz, as telas e os botões para a
 demonstração ao vivo. **É o link para compartilhar.**
@@ -20,9 +20,9 @@ Demonstração ao vivo (dados fictícios): o portal tem o botão **Entrar como v
 
 | Sistema | Endereço |
 | --- | --- |
-| Portal (login, perfis, mapa 3D do estoque) | https://portal-lumora-demo.onrender.com |
-| Painel de faturamento | https://lumora-faturamento.streamlit.app |
-| Frete Analytics | https://lumora-fretes.streamlit.app |
+| Portal (login, perfis, mapa 3D do estoque) | https://portal-nexo-ops.onrender.com |
+| Painel de faturamento | https://nexo-ops-faturamento.streamlit.app |
+| Frete Analytics | https://nexo-ops-fretes.streamlit.app |
 
 Os servidores são gratuitos e "dormem" sem visitas; o workflow `.github/workflows/manter-demo-acordada.yml`
 visita o portal a cada 10 min e os painéis a cada 4 h para que estejam acordados quando alguém abrir.

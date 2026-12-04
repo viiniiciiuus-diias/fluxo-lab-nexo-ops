@@ -4,11 +4,11 @@
 > Brazilian distributor. The company (*Nexo Ops Distribuidora*), customers, tax IDs (CNPJ), carriers, people and
 > numbers are all **fictional**. Same code; the data is generated on the fly.
 
-**Start here:** https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/ (one page, opens instantly).
+**Start here:** https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/ (one page, opens instantly).
 
-**Live demo (fictional data, "Entrar como visitante" button):** portal https://portal-lumora-demo.onrender.com (user `admin.demo`,
-password `NexoOps#Portfolio2026`) · billing https://lumora-faturamento.streamlit.app ·
-freight https://lumora-fretes.streamlit.app (free tiers: first visit may take a minute to wake up).
+**Live demo (fictional data, "Entrar como visitante" button):** portal https://portal-nexo-ops.onrender.com (user `admin.demo`,
+password `NexoOps#Portfolio2026`) · billing https://nexo-ops-faturamento.streamlit.app ·
+freight https://nexo-ops-fretes.streamlit.app (free tiers: first visit may take a minute to wake up).
 
 ![Portal](docs/prints/02_portal_inicio.png)
 
