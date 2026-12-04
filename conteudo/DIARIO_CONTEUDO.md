@@ -3,7 +3,7 @@
 Uma publicação principal por semana no LinkedIn e no Instagram, mostrando a evolução do **Nexo Ops** (os sistemas,
 com dados fictícios), os problemas que eles resolvem, as decisões técnicas e os estudos.
 
-- Portfólio (link para usar nos posts): https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/
+- Portfólio (link para usar nos posts): https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/
 - Peças de cada semana: `conteudo/semana-NN/` (`slides.html` → `python conteudo/gerar_pecas.py semana-NN` gera os PNGs
   1080 × 1350 e o `carrossel.pdf`).
 
@@ -83,7 +83,7 @@ com dados fictícios), os problemas que eles resolvem, as decisões técnicas e 
 > E criei o **Fluxo Lab**, onde vou documentar toda semana o que estou construindo, as decisões técnicas, os erros e o
 > que aprendo nos cursos.
 >
-> Portfólio e demonstração: https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/
+> Portfólio e demonstração: https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/
 >
 > Se você trabalha com dados, automação ou operação, vou gostar de trocar ideias. Sugestões sobre o que melhorar são
 > muito bem-vindas, e se quiser acompanhar a evolução, é só me seguir por aqui.
@@ -120,7 +120,7 @@ O link vai no texto (o LinkedIn mostra a prévia da página).
 >
 > #python #sql #analisededados #automacao #streamlit #dados #programacao #faturamento #portfoliodev
 
-**Link na bio:** https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/
+**Link na bio:** https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/
 
 **Se preferir Reel (opcional, outro dia):** grave a tela do celular em 20–30 s: abrir a vitrine → "Abrir o portal" →
 "Entrar como visitante" → tocar em Saúde dos dados. Texto na tela: "Do arquivo solto ao painel". Siga o checklist

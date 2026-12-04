@@ -173,7 +173,7 @@ def aviso_demonstracao():
     if os.environ.get("CR_DEMO") != "1":
         return
     endereco = os.environ.get("CR_URL_PORTAL") or "http://localhost:8600/"
-    vitrine = os.environ.get("CR_URL_VITRINE") or "https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/"
+    vitrine = os.environ.get("CR_URL_VITRINE") or "https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/"
     with st.sidebar:
         st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Nexo Ops]({endereco})"
                 f" · [Sobre o projeto]({vitrine})")
