@@ -259,13 +259,13 @@ def test_contas_criar_usuario_valida(app):
 def test_tema_claro_e_escuro(cliente):
     """25/11 (usuário): tema escolhido no rodapé; o mesmo cookie dos painéis. Volta só para página deste site."""
     pagina = get(cliente, "/entrar").get_data(as_text=True)
-    assert 'data-tema="escuro"' in pagina and 'href="/tema/claro"' in pagina          # padrão escuro
-    resp = cliente.get("/tema/claro", base_url="https://portal.test",
+    assert 'data-tema="claro"' in pagina and 'href="/tema/escuro"' in pagina          # portfólio: padrão claro
+    resp = cliente.get("/tema/escuro", base_url="https://portal.test",
                        headers={"Referer": "https://portal.test/entrar?volta=/"})
     assert resp.status_code == 302 and resp.headers["Location"].endswith("/entrar")
     cookie = resp.headers["Set-Cookie"]
-    assert cookie.startswith("cr_tema=claro") and "Secure" in cookie and "HttpOnly" not in cookie
-    assert 'data-tema="claro"' in get(cliente, "/entrar").get_data(as_text=True)
+    assert cookie.startswith("cr_tema=escuro") and "Secure" in cookie and "HttpOnly" not in cookie
+    assert 'data-tema="escuro"' in get(cliente, "/entrar").get_data(as_text=True)
     fora = cliente.get("/tema/escuro", base_url="https://portal.test", headers={"Referer": "https://outro.site/x"})
     assert fora.headers["Location"].endswith("/")                                        # nada de outro site
     assert cliente.get("/tema/roxo", base_url="https://portal.test").status_code == 404

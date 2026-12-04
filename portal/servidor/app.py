@@ -46,7 +46,7 @@ def criar_app(caminho_banco=None):
     @app.context_processor
     def _tema():
         valor = request.cookies.get(config.COOKIE_TEMA)
-        return {"tema": valor if valor in config.TEMAS else "escuro"}
+        return {"tema": valor if valor in config.TEMAS else "claro"}   # portfólio: padrão claro
 
     with app.app_context():
         conn = banco.conectar(caminho_banco)

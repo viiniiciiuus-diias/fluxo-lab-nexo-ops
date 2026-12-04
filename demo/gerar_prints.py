@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 RAIZ = Path(__file__).resolve().parents[1]
 DESTINO = RAIZ / "docs" / "prints"
 PORTAL, FAT, FRETE = "http://localhost:8600", "http://localhost:8601", "http://localhost:8602"
-SENHA = os.environ.get("CR_DEMO_SENHA") or "Lumora#Portfolio2026"
+SENHA = os.environ.get("CR_DEMO_SENHA") or "NexoOps#Portfolio2026"
 CANAL = "chrome"
 
 TELAS_PORTAL = [("01_portal_login", "/entrar", None), ("02_portal_inicio", "/", "admin.demo"),
@@ -28,10 +28,16 @@ TELAS_PAINEIS = [("10_faturamento_visao_geral", FAT + "/"), ("11_faturamento_ven
                  ("25_fretes_ocorrencias", FRETE + "/Ocorrencias")]
 
 
+PERIODO_TODO = {"10_faturamento_visao_geral", "11_faturamento_vendas", "12_faturamento_regioes",
+                "20_fretes_analise"}
+
+
 def esperar_streamlit(pagina):
     pagina.wait_for_selector('[data-testid="stApp"]', timeout=60_000)
-    pagina.wait_for_selector('[data-testid="stMainBlockContainer"] h1, [data-testid="stMainBlockContainer"] h2',
-                             timeout=90_000)
+    try:                                   # o título aparece quando a página começou a desenhar
+        pagina.wait_for_selector('h1, h2', timeout=30_000)
+    except Exception:                      # páginas com título em HTML próprio: segue pela checagem abaixo
+        pass
     pagina.wait_for_timeout(1500)
     for _ in range(120):                   # enquanto a página roda, o Streamlit mostra o botão "Stop"
         if not pagina.get_by_role("button", name="Stop").count():
@@ -53,9 +59,10 @@ def main():
                 continue
             if usuario and not logado:
                 pg.goto(PORTAL + "/entrar")
-                pg.fill('input[name="login"]', usuario)
-                pg.fill('input[name="senha"]', SENHA)
-                pg.click('button[type="submit"]')
+                campo = 'form:not(.demo-visitante) input[name="{}"]'   # o 1º formulário é o "Entrar como visitante"
+                pg.fill(campo.format("login"), usuario)
+                pg.fill(campo.format("senha"), SENHA)
+                pg.click('form:not(.demo-visitante) button[type="submit"]')
                 pg.wait_for_load_state("networkidle")
                 logado = True
             pg.goto(PORTAL + caminho)
@@ -68,6 +75,13 @@ def main():
                 continue
             pg.goto(url)
             esperar_streamlit(pg)
+            if nome in PERIODO_TODO:      # o mês atual pode ter poucos dias de dados: mostra os 12 meses fictícios
+                botao = pg.get_by_role("button", name="Todos", exact=True)
+                if botao.count():
+                    botao.first.click()
+                    esperar_streamlit(pg)
+                    pg.mouse.move(1430, 890)        # tira o mouse de cima do botão (sem balão de dica)
+                    pg.wait_for_timeout(800)
             pg.screenshot(path=str(DESTINO / f"{nome}.png"))
             print("ok", nome)
         nav.close()

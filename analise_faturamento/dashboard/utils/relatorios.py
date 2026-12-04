@@ -888,12 +888,12 @@ _FMT_EXCEL = {
     "datahora": "dd/mm/yyyy hh:mm",     # 25/11: exportação da separação e dos romaneios
 }
 
-# 26/11 (usuário): identidade visual do portal (verde-azulado Lumora, tema claro) no lugar do azul. COR_ESCURA = cabeçalhos e
-# títulos (verde-azulado escuro, o branco fica legível em cima), COR_CLARA = fundo das linhas alternadas e dos cards,
-# COR_BARRA = barras dos gráficos (o verde-azulado do portal, #0b7f78).
-COR_ESCURA = "085E59"
-COR_CLARA = "E6F5F3"
-COR_BARRA = "0B7F78"
+# 26/11 (usuário): identidade visual do portal (azul-marinho e ciano Nexo Ops, tema claro) no lugar do azul. COR_ESCURA = cabeçalhos e
+# títulos (azul-marinho, o branco fica legível em cima), COR_CLARA = fundo das linhas alternadas e dos cards,
+# COR_BARRA = barras dos gráficos (o azul-marinho e ciano do portal, #0B7383).
+COR_ESCURA = "142B4A"
+COR_CLARA = "E6F6F9"
+COR_BARRA = "168FA0"
 
 
 def _py(v):
@@ -974,7 +974,7 @@ def _adicionar_grafico(ws, tabela):
     ch.title = f"{col_val} por {col_cat}".replace("Faturamento por Mês", "Faturamento mensal")
     ch.legend = None
     ch.add_data(Reference(ws, min_col=c_val, min_row=1, max_row=n + 1), titles_from_data=True)
-    try:                                   # 26/11: barras no verde-azulado do portal (antes, azul do estilo do Excel)
+    try:                                   # 26/11: barras no azul-marinho e ciano do portal (antes, azul do estilo do Excel)
         ch.series[0].graphicalProperties.solidFill = COR_BARRA
         ch.series[0].graphicalProperties.line.solidFill = COR_BARRA
     except (AttributeError, IndexError):

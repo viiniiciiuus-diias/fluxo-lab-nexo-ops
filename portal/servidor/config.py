@@ -16,7 +16,7 @@ LOGS = RAIZ / "logs"
 # Portfólio: CR_DEMO=1 = modo demonstração (dados fictícios, http://localhost, painéis abertos à parte).
 # Na empresa o portal fica atrás do Caddy (HTTPS) e os painéis só respondem por ele; ver README.
 DEMO = os.environ.get("CR_DEMO") == "1"
-DEMO_SENHA = os.environ.get("CR_DEMO_SENHA") or "Lumora#Portfolio2026"   # documentada no README (dados fictícios)
+DEMO_SENHA = os.environ.get("CR_DEMO_SENHA") or "NexoOps#Portfolio2026"   # documentada no README (dados fictícios)
 # Demonstração publicada na internet: bloqueia o que deixaria um visitante trancar a demo para os outros.
 DEMO_PUBLICO = DEMO and os.environ.get("CR_DEMO_PUBLICO") == "1"
 # Endereço interno (só esta máquina). O Caddy é a única porta de entrada da rede.

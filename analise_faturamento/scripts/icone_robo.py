@@ -84,7 +84,7 @@ def janelas_dos_processos(pids):
 # Propriedades da janela que a barra de tarefas usa (o Chrome grava as dele: o ícone do
 # chrome.exe). Trocando o "ícone de relançamento" e o ID do aplicativo, a barra de tarefas
 # separa o Chrome do robô do Chrome normal e mostra o ícone de robô.
-APP_ID = "Lumora.RoboPedidos"
+APP_ID = "NexoOps.RoboPedidos"
 _FMTID_APPUSERMODEL = "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"
 PID_RELAUNCH_COMMAND, PID_RELAUNCH_ICON, PID_RELAUNCH_NOME, PID_APP_ID = 2, 3, 4, 5
 VT_LPWSTR = 31

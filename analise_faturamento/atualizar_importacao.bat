@@ -1,5 +1,5 @@
 @echo off
-title Lumora - Importacao XML (manual)
+title Nexo Ops - Importacao XML (manual)
 
 rem Importacao incremental dos XMLs (TEMP BKP + data\) para o banco do dashboard.
 rem Pode rodar quantas vezes quiser: so o que e novo e lido.

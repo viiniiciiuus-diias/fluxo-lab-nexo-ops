@@ -263,7 +263,7 @@ def notas_disponiveis(conn_fat, conn_cot, desde, ate, mapa=None):
     colunas = ["NF", "DATA", "TRANSPORTADORA", "DESTINATARIO", "VOLUMES", "PEDIDO", "FRETE", "CCE", "CONFERIR_PEDIDO"]
     frete = atualizador.ler_frete_nf(conn_fat)
     # 25/11 (usuário: "notas de transferência não aparecem no romaneio do nosso carro"): além das vendas, entram as
-    # transferências (itens TRANSFERENCIA, ex. CFOP 5151 para a LUMORA). Sem transportadora no XML, vão para o
+    # transferências (itens TRANSFERENCIA, ex. CFOP 5151 para a NEXO OPS). Sem transportadora no XML, vão para o
     # NOSSO CARRO como as vendas. Bonificações continuam fora (não pedido).
     transf = nfs_de_transferencia(conn_fat)
     nfs = frete[(frete["status"] == "AUTORIZADA")

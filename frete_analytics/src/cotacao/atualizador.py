@@ -39,7 +39,7 @@ FORMULAS_FRETES = {"MÊS", "ANO", "REGIAO"}          # o Excel calcula (colunas 
 COLUNAS_HISTORICO = ["Pedido", "Cliente", "Transportadora", "Valor Frete", "Prazo", "Escolhida"]
 FORMULAS_HISTORICO = {"Cliente"}
 CNPJ_MATRIZ = "11444777000161"
-PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "LUMORA")
+PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "NEXO OPS")
 
 
 def ler_planilha(caminho):

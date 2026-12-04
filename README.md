@@ -1,8 +1,13 @@
-# Lumora · sistemas de faturamento, fretes e logística
+<img src="docs/logo-fluxo-lab.svg" alt="Fluxo Lab" width="168" height="40">
 
-> **Portfólio.** Cópia fiel de sistemas que construí e uso em produção no setor de faturamento de uma
-> distribuidora. A empresa, os clientes, os CNPJs, as transportadoras, as pessoas e todos os números daqui são
-> **fictícios** (empresa inventada: *Lumora Distribuidora*). O código é o mesmo; os dados são gerados na hora.
+# Nexo Ops · sistemas de faturamento, fretes e logística
+
+> **Fluxo Lab** é o meu portfólio: onde documento os sistemas que construo e uso no setor de faturamento de uma
+> distribuidora, e o que aprendo nos cursos. **Nexo Ops** é a versão demonstrativa desses sistemas: cópia fiel do
+> código, com empresa, clientes, CNPJs, transportadoras, pessoas e números **fictícios** (empresa inventada:
+> *Nexo Ops Distribuidora*). Os dados são gerados na hora.
+>
+> Diário da evolução e dos estudos: [`conteudo/DIARIO_CONTEUDO.md`](conteudo/DIARIO_CONTEUDO.md).
 
 [English version](README.en.md)
 
@@ -22,9 +27,9 @@ Demonstração ao vivo (dados fictícios): o portal tem o botão **Entrar como v
 Os servidores são gratuitos e "dormem" sem visitas; o workflow `.github/workflows/manter-demo-acordada.yml`
 visita o portal a cada 10 min e os painéis a cada 4 h para que estejam acordados quando alguém abrir.
 Na demo pública, trocar senhas e mexer em usuários fica bloqueado (`CR_DEMO_PUBLICO=1`), para nenhum visitante
-trancar a demo dos outros. Login manual, se preferir: `admin.demo` / `Lumora#Portfolio2026`.
+trancar a demo dos outros. Login manual, se preferir: `admin.demo` / `NexoOps#Portfolio2026`.
 
-![Portal Lumora: tela inicial](docs/prints/02_portal_inicio.png)
+![Portal Nexo Ops: tela inicial](docs/prints/02_portal_inicio.png)
 
 ## O problema
 
@@ -70,11 +75,11 @@ python -m venv .venv
 
 | Endereço | O quê |
 | --- | --- |
-| http://localhost:8600 | Portal Lumora (login) |
+| http://localhost:8600 | Portal Nexo Ops (login) |
 | http://localhost:8601 | Painel de faturamento |
 | http://localhost:8602 | Frete Analytics |
 
-**Login de demonstração** (senha de todos: `Lumora#Portfolio2026`):
+**Login de demonstração** (senha de todos: `NexoOps#Portfolio2026`):
 
 | Usuário | Perfil | Vê |
 | --- | --- | --- |
@@ -151,8 +156,9 @@ Mais prints em [`docs/prints`](docs/prints).
 4. No modo demonstração (`CR_DEMO=1`): sem HTTPS obrigatório, o robô que baixa pedidos do ERP não liga, e a
    gravação da planilha pelo Excel fica desligada quando não há Excel (a prévia continua).
 
-Visual: o sistema real usa a identidade da empresa (vermelho); aqui a marca, o logo (SVG próprio) e as cores
-são outros.
+Visual: o sistema real usa a identidade da empresa (vermelho). Aqui a identidade é a do portfólio, Fluxo Lab:
+azul-marinho `#142B4A`, ciano `#20C5D8` e fundo `#F4F7FA`, com logos SVG próprios (Fluxo Lab e Nexo Ops). O ciano
+é cor de destaque; texto e botões usam o azul-marinho e um ciano mais fechado (`#0B7383`) para manter o contraste.
 
 ## Testes
 
@@ -161,7 +167,7 @@ cd analise_faturamento && ../.venv/Scripts/python -m pytest -q    # idem em fret
 python demo/conferir_telas.py                                         # abre todas as páginas dos painéis sem navegador
 ```
 
-368 testes (162 + 129 + 50 + 27) passando, com dados sintéticos; `demo/conferir_telas.py` abre as 22 páginas
+384 testes (162 + 129 + 66 + 27) passando, com dados sintéticos; `demo/conferir_telas.py` abre as 22 páginas
 dos dois painéis com os dados da demonstração e acusa qualquer erro.
 
 ## Publicar online de graça

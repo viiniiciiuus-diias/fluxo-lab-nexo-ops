@@ -1,4 +1,4 @@
-"""Gera TODOS os dados da demonstração (empresa fictícia Lumora Distribuidora).
+"""Gera TODOS os dados da demonstração (empresa fictícia Nexo Ops Distribuidora).
 
 Nada aqui veio da empresa real: clientes, CNPJs, produtos, transportadoras, pessoas e valores são
 inventados, com semente fixa (o resultado é sempre o mesmo para a mesma data).
@@ -49,7 +49,7 @@ DB_FITORA = RAIZ / "analise_faturamento" / "data" / "fitora.db"
 DB_COTACOES = RAIZ / "frete_analytics" / "data" / "cotacoes.db"
 DB_PORTAL = RAIZ / "portal" / "data" / "portal.db"
 DB_ESTOQUE = RAIZ / "portal" / "data" / "estoque.db"
-SENHA_DEMO = os.environ.get("CR_DEMO_SENHA") or "Lumora#Portfolio2026"
+SENHA_DEMO = os.environ.get("CR_DEMO_SENHA") or "NexoOps#Portfolio2026"
 
 CNPJ_MATRIZ = "11444777000161"
 CNPJ_FILIAL = "11444777000242"
@@ -148,7 +148,7 @@ TRANSPORTADORAS = {  # curto: (razão social no XML, CNPJ, UFs atendidas)
                                                                                    "MS", "MT"}),
     "ROTAX": ("ROTAX LOGISTICA LTDA", dv_cnpj("361110060001"), {"AM", "PA", "TO", "MA", "PI", "CE"}),
 }
-NOSSO_CARRO_XML = ("LUMORA DISTRIBUIDORA LTDA", CNPJ_MATRIZ)
+NOSSO_CARRO_XML = ("NEXO OPS DISTRIBUIDORA LTDA", CNPJ_MATRIZ)
 CORREIOS_XML = ("EMPRESA BRASILEIRA DE CORREIOS E TELEGRAFOS", "34028316000103")  # CNPJ público dos Correios
 
 PRODUTOS = [  # (código, descrição, NCM, preço unitário, unidade)
@@ -179,7 +179,7 @@ PRODUTOS = [  # (código, descrição, NCM, preço unitário, unidade)
     ("PA14VRD.0001", "SNACK PROTEICO 40G CX 10 UN", "19059090", 45.00, "CX"),
     ("PA14VRD.0002", "PANQUECA PROTEICA 500G", "19019090", 36.90, "UN"),
 ]
-MARCAS = {"LUM": "LUMORA NUTRI", "ORL": "ORLA VIDA", "VRD": "VERDANA"}
+MARCAS = {"LUM": "NEXO OPS NUTRI", "ORL": "ORLA VIDA", "VRD": "VERDANA"}
 CONDICOES = [  # (código, descrição, gera boleto, parcelas, tPag)
     ("020", "30/60/90 DDL", True, 3, "15"), ("014", "28 DDL", True, 1, "15"), ("021", "28/56 DDL", True, 2, "15"),
     ("035", "LINK PGTO 3X", False, 3, "03"), ("002", "A VISTA", False, 0, "01"), ("088", "PIX ANTECIPADO", False, 0, "17"),
@@ -268,7 +268,7 @@ def xml_nfe(n):
         f'<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="{NS}" versao="4.00"><NFe xmlns="{NS}">'
         f'<infNFe Id="NFe{ch}" versao="4.00"><ide><cUF>35</cUF><natOp>{n["natop"]}</natOp><mod>55</mod><serie>1</serie>'
         f'<nNF>{n["numero"]}</nNF><dhEmi>{emi}</dhEmi><tpNF>{n.get("tp_nf", 1)}</tpNF><tpAmb>1</tpAmb></ide>'
-        f'<emit><CNPJ>{CNPJ_MATRIZ}</CNPJ><xNome>LUMORA DISTRIBUIDORA LTDA</xNome><enderEmit><xLgr>RUA DAS AMOSTRAS</xLgr>'
+        f'<emit><CNPJ>{CNPJ_MATRIZ}</CNPJ><xNome>NEXO OPS DISTRIBUIDORA LTDA</xNome><enderEmit><xLgr>RUA DAS AMOSTRAS</xLgr>'
         f'<nro>100</nro><xBairro>DISTRITO INDUSTRIAL</xBairro><xMun>GUARULHOS</xMun><UF>SP</UF><CEP>07000000</CEP>'
         f'</enderEmit></emit>'
         f'<dest>{doc}<xNome>{dest["nome"]}</xNome><enderDest><xLgr>RUA EXEMPLO</xLgr><nro>{rnd.randint(1, 999)}</nro>'
@@ -341,7 +341,7 @@ def transporte_para(cliente):
 
 
 def gerar_notas(clientes):
-    filial = {"cnpj": CNPJ_FILIAL, "nome": "LUMORA DISTRIBUIDORA LTDA - FILIAL FITORA", "cidade": "SAO PAULO",
+    filial = {"cnpj": CNPJ_FILIAL, "nome": "NEXO OPS DISTRIBUIDORA LTDA - FILIAL FITORA", "cidade": "SAO PAULO",
               "uf": "SP", "cep": "04538000", "bairro": "ITAIM BIBI"}
     exterior = [{"id_estrangeiro": "PY80012345", "nome": "SUPLEMENTOS DEL ESTE S.A.", "cidade": "EXTERIOR", "uf": "EX",
                  "pais": "PARAGUAI"},
@@ -462,7 +462,7 @@ def pdf_pedido(caminho, n):
     cli = n["cliente"]
     data_ped = n["data_pedido"]
     linhas = [
-        "LUMORA DISTRIBUIDORA LTDA",
+        "NEXO OPS DISTRIBUIDORA LTDA",
         f"CNPJ: {fmt_cnpj(CNPJ_MATRIZ)} - IE: 336.000.111.222",
         f"Pedido N° {n['pedido']} Data: {data_ped:%d/%m/%Y}",
         f"Cliente : {cli['cnpj'][:8]} - {cli['nome']}",
@@ -515,7 +515,7 @@ def jpg_canhoto(caminho, nf, cliente, quando):
     img = Image.new("RGB", (900, 360), (246, 244, 236))
     d = ImageDraw.Draw(img)
     d.rectangle((20, 20, 880, 340), outline=(60, 60, 60), width=3)
-    d.text((40, 40), f"RECEBEMOS DE LUMORA DISTRIBUIDORA LTDA OS PRODUTOS CONSTANTES DA NF-e {nf}", fill=(30, 30, 30))
+    d.text((40, 40), f"RECEBEMOS DE NEXO OPS DISTRIBUIDORA LTDA OS PRODUTOS CONSTANTES DA NF-e {nf}", fill=(30, 30, 30))
     d.text((40, 80), f"DESTINATARIO: {cliente}", fill=(30, 30, 30))
     d.text((40, 120), f"DATA DE RECEBIMENTO: {quando:%d/%m/%Y}", fill=(30, 30, 30))
     d.line((40, 250, 520, 250), fill=(30, 30, 30), width=2)
@@ -964,7 +964,7 @@ def _docx_romaneio(caminho, transportadora, dia, notas):
 
     doc = Document()
     doc.add_heading(f"ROMANEIO DE ENTREGA - {transportadora}", level=1)
-    doc.add_paragraph(f"LUMORA DISTRIBUIDORA LTDA · {dia:%d/%m/%Y} · DEMONSTRAÇÃO (dados fictícios)")
+    doc.add_paragraph(f"NEXO OPS DISTRIBUIDORA LTDA · {dia:%d/%m/%Y} · DEMONSTRAÇÃO (dados fictícios)")
     doc.add_paragraph(f"{sum(n['volumes'] for n in notas)} VOLUMES")
     for n in notas:
         doc.add_paragraph(f"DESTINATÁRIO: {n['cliente']['nome']} ({n['volumes']} CXS) PEDIDO: {n['pedido']} "

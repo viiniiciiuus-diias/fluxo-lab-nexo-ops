@@ -57,7 +57,7 @@ DESTINOS = _Destinos()
 # False = executa as cópias/movimentações de verdade.
 DRY_RUN = False
 
-# CNPJs emitentes (Lumora).
+# CNPJs emitentes (Nexo Ops).
 CNPJ_MATRIZ = "11.444.777/0001-61"   # fica em PASTA + cópia em TEMP BKP
 CNPJ_FILIAL = "11.444.777/0002-42"   # movida para NOTAS FITORA
 

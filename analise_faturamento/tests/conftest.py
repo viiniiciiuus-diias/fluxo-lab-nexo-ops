@@ -40,7 +40,7 @@ def nfe_xml(numero, valor=100.0, cstat="100", tp_amb="1", cnpj=CNPJ_MATRIZ, cfop
     return (
         f'<?xml version="1.0" encoding="UTF-8"?><nfeProc {NS} versao="4.00"><NFe {NS}>'
         f'<infNFe Id="NFe{ch}" versao="4.00"><ide><nNF>{numero}</nNF><dhEmi>{data}</dhEmi><tpAmb>{tp_amb}</tpAmb></ide>'
-        f"<emit><CNPJ>{cnpj}</CNPJ><xNome>LUMORA</xNome><enderEmit><xMun>SAO PAULO</xMun><UF>SP</UF></enderEmit></emit>"
+        f"<emit><CNPJ>{cnpj}</CNPJ><xNome>NEXO OPS</xNome><enderEmit><xMun>SAO PAULO</xMun><UF>SP</UF></enderEmit></emit>"
         f"<dest><CNPJ>{cnpj_dest}</CNPJ><xNome>CLIENTE TESTE LTDA</xNome><enderDest><xMun>CAMPINAS</xMun><UF>SP</UF><CEP>{cep}</CEP></enderDest></dest>"
         f"<det nItem=\"1\"><prod><xProd>PRODUTO A</xProd><CFOP>{cfop}</CFOP><uCom>UN</uCom><qCom>2</qCom>"
         f"<vProd>{valor:.2f}</vProd><NCM>21069030</NCM></prod><imposto><ICMS><vICMS>18.00</vICMS></ICMS></imposto></det>"

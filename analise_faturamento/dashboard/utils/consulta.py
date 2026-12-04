@@ -169,7 +169,7 @@ def buscar(conn, numero, ler_texto=None):
                 "vinculo": origem.get(numero, ""), "tambem_nf": False}
     return {"pedido": None, "nfs": [], "como_achou": None, "vinculo": ""}
 
-_PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "LUMORA")
+_PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "NEXO OPS")
 
 
 def cotacao_do_pedido(numero):

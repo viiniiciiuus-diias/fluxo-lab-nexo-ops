@@ -1,4 +1,4 @@
-"""Login pelo Portal Lumora (11/11): quem está usando e o que pode ver.
+"""Login pelo Portal Nexo Ops (11/11): quem está usando e o que pode ver.
 
 O painel não tem login próprio: o portal (pasta projetos\\portal) faz o login,
 e o Caddy só deixa chegar aqui quem tem sessão aberta. Cada página chama
@@ -175,13 +175,13 @@ def aviso_demonstracao():
     endereco = os.environ.get("CR_URL_PORTAL") or "http://localhost:8600/"
     vitrine = os.environ.get("CR_URL_VITRINE") or "https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/"
     with st.sidebar:
-        st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Lumora]({endereco})"
+        st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Nexo Ops]({endereco})"
                 f" · [Sobre o projeto]({vitrine})")
 
 
 def exigir_acesso(arquivo):
     """Chamar no começo de cada página. Sem login válido ou sem permissão, para aqui."""
-    aplicar_visual()  # visual Lumora (CSS, logo, tema dos gráficos), com ou sem login
+    aplicar_visual()  # visual Nexo Ops (CSS, logo, tema dos gráficos), com ou sem login
     if not login_ligado():
         aviso_demonstracao()
         return None

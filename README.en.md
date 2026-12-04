@@ -1,13 +1,13 @@
-# Lumora · billing, freight and logistics systems
+# Nexo Ops · billing, freight and logistics systems
 
-> **Portfolio.** A faithful copy of systems I built and run in production in the billing department of a
-> Brazilian distributor. The company (*Lumora Distribuidora*), customers, tax IDs (CNPJ), carriers, people and
+> **Fluxo Lab** is my portfolio. **Nexo Ops** is the demo version: a faithful copy of systems I built and run in production in the billing department of a
+> Brazilian distributor. The company (*Nexo Ops Distribuidora*), customers, tax IDs (CNPJ), carriers, people and
 > numbers are all **fictional**. Same code; the data is generated on the fly.
 
 **Start here:** https://viiniiciiuus-diias.github.io/lumora-faturamento-portfolio/ (one page, opens instantly).
 
 **Live demo (fictional data, "Entrar como visitante" button):** portal https://portal-lumora-demo.onrender.com (user `admin.demo`,
-password `Lumora#Portfolio2026`) · billing https://lumora-faturamento.streamlit.app ·
+password `NexoOps#Portfolio2026`) · billing https://lumora-faturamento.streamlit.app ·
 freight https://lumora-fretes.streamlit.app (free tiers: first visit may take a minute to wake up).
 
 ![Portal](docs/prints/02_portal_inicio.png)
@@ -24,7 +24,7 @@ freight https://lumora-fretes.streamlit.app (free tiers: first visit may take a 
 Python 3.14. Windows: double-click `iniciar_demo.bat`. Linux/Mac: `./iniciar_demo.sh`.
 Portal http://localhost:8600 · Billing http://localhost:8601 · Freight http://localhost:8602.
 Demo users `admin.demo`, `faturamento.demo`, `logistica.demo`, `estoque.demo`, `financeiro.demo`,
-`consulta.demo`, password `Lumora#Portfolio2026`.
+`consulta.demo`, password `NexoOps#Portfolio2026`.
 
 ## Highlights
 
@@ -36,7 +36,7 @@ Demo users `admin.demo`, `faturamento.demo`, `logistica.demo`, `estoque.demo`, `
   pivot tables; only empty cells are written, after a preview.
 - Portal security: scrypt passwords, lockout, idle/absolute session timeouts, CSRF, `__Host-` cookies, strict
   CSP, TOTP, HMAC-chained audit log; dashboards listen on 127.0.0.1 only behind Caddy `forward_auth`.
-- 368 automated tests plus a smoke test that opens all 22 dashboard pages (`demo/conferir_telas.py`).
+- 384 automated tests plus a smoke test that opens all 22 dashboard pages (`demo/conferir_telas.py`).
 - `demo/gerar_dados.py` creates a fake network share (≈2,100 NF-e XMLs over 12 months, PDFs, spreadsheets) and runs
   the system's **own importer**, so the database looks exactly like production.
 

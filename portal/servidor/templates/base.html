@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="{{ '#f6f7f9' if tema == 'claro' else '#0c0e13' }}">
-<title>{% if homologacao %}[HOMOLOGAÇÃO] {% endif %}{% block titulo %}Portal{% endblock %} · Portal Lumora</title>
+<meta name="theme-color" content="{{ '#F4F7FA' if tema == 'claro' else '#0B1626' }}">
+<title>{% if homologacao %}[HOMOLOGAÇÃO] {% endif %}{% block titulo %}Portal{% endblock %} · Portal Nexo Ops</title>
 <link rel="stylesheet" href="/static/portal.css">
 {% block cabeca %}{% endblock %}
 </head>
@@ -16,7 +16,7 @@
 <a href="{{ href }}"{% if atual == href or (href != '/' and atual.startswith(href)) %} class="ativo" aria-current="page"{% endif %}>{{ texto }}</a>
 {%- endmacro %}
 <header class="topo">
-  <a class="marca" href="/" aria-label="Portal Lumora, início"><img src="/static/logo-lumora.svg" alt="Lumora" width="107" height="32"></a>
+  <a class="marca" href="/" aria-label="Portal Nexo Ops, início"><img src="/static/logo-nexo-ops.svg" alt="Nexo Ops" width="107" height="32"></a>
   <nav aria-label="Principal">
     {{ item('/', 'Início') }}
     {% if 'admin' in sessao.permissoes %}
