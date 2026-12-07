@@ -172,7 +172,8 @@ def aviso_demonstracao():
     """Portfólio (CR_DEMO=1): aviso de dados fictícios e link para o portal no menu lateral."""
     if os.environ.get("CR_DEMO") != "1":
         return
-    endereco = os.environ.get("CR_URL_PORTAL") or "http://localhost:8600/"
+    # publicado: portal no Render; no computador, o iniciar_demo.py manda CR_URL_PORTAL=http://localhost:8600/
+    endereco = os.environ.get("CR_URL_PORTAL") or "https://portal-nexo-ops.onrender.com/"
     vitrine = os.environ.get("CR_URL_VITRINE") or "https://viiniiciiuus-diias.github.io/fluxo-lab-nexo-ops/"
     with st.sidebar:
         st.info(f"**Demonstração** · empresa e dados 100% fictícios.  \n[Abrir o Portal Nexo Ops]({endereco})"
