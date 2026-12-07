@@ -64,3 +64,8 @@ certificado/
 
 # Exceções conscientes: dados PÚBLICOS do IBGE (municípios e contorno dos estados)
 !analise_faturamento/config/municipios.csv
+
+# Plano de postagens e peças das redes: ficam numa pasta PRIVADA fora do repositório (..\fluxo_lab_conteudo)
+conteudo/
+fluxo_lab_conteudo/
+DIARIO_CONTEUDO.md

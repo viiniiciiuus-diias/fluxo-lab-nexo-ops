@@ -6,8 +6,6 @@
 > distribuidora, e o que aprendo nos cursos. **Nexo Ops** é a versão demonstrativa desses sistemas: cópia fiel do
 > código, com empresa, clientes, CNPJs, transportadoras, pessoas e números **fictícios** (empresa inventada:
 > *Nexo Ops Distribuidora*). Os dados são gerados na hora.
->
-> Diário da evolução e dos estudos: [`conteudo/DIARIO_CONTEUDO.md`](conteudo/DIARIO_CONTEUDO.md).
 
 [English version](README.en.md)
 
