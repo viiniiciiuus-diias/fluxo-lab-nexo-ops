@@ -42,3 +42,4 @@ gatherUsageStats = false    # não envia estatísticas de uso para fora
 [client]
 showErrorDetails = "type"   # erro na tela sem caminhos/dados internos
 toolbarMode = "viewer"      # sem botão Deploy/menu de desenvolvedor (23/11)
+showSidebarNavigation = false   # menu agrupado do sistema (08/12); a lista automática do Streamlit some
