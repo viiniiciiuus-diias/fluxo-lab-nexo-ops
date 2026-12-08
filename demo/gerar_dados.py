@@ -1153,6 +1153,9 @@ def main(argv=None):
     abertos = dados_faturamento(notas)
     dados_fretes(notas, abertos)
     dados_portal()
+    versao = RAIZ / "demo" / "versao_dados.txt"      # marca: os painéis publicados refazem os dados se ela mudar
+    if versao.exists():
+        (DEMO / "versao.txt").write_text(versao.read_text(encoding="utf-8"), encoding="utf-8")
     print(f"Pronto em {(datetime.now() - t0).seconds} s. Senha de todos os usuários demo: {SENHA_DEMO}")
 
 

@@ -36,7 +36,14 @@ def _preparar_demonstracao():
     os.environ.setdefault("CR_DEMO", "1")
     os.environ.setdefault("CR_SEM_LOGIN", "1")
     os.environ.setdefault("DEMO_REDE", str(_PORTFOLIO / "demo_dados" / "rede"))
-    if (_PORTFOLIO / "frete_analytics" / "data" / "cotacoes.db").exists() and             (_PORTFOLIO / "portal" / "data" / "portal.db").exists():
+    # 08/12: os dados também são refeitos quando o gerador muda (demo/versao_dados.txt diferente da marca gravada
+    # em demo_dados/versao.txt). Sem isso, a demo publicada ficava com os dados antigos (sem as planilhas novas).
+    versao = _PORTFOLIO / "demo" / "versao_dados.txt"
+    marca = _PORTFOLIO / "demo_dados" / "versao.txt"
+    em_dia = (not versao.exists()) or (marca.exists() and marca.read_text(encoding="utf-8") == versao.read_text(encoding="utf-8"))
+    existem = ((_PORTFOLIO / "frete_analytics" / "data" / "cotacoes.db").exists()
+               and (_PORTFOLIO / "portal" / "data" / "portal.db").exists())
+    if existem and em_dia:
         return
     import subprocess
     import sys
@@ -52,7 +59,8 @@ def _preparar_demonstracao():
             time.sleep(1)
         return
     try:
-        subprocess.run([sys.executable, str(gerador)], check=True, cwd=_PORTFOLIO)
+        subprocess.run([sys.executable, str(gerador)] + (["--refazer"] if existem else []), check=True,
+                       cwd=_PORTFOLIO)
     finally:
         trava.unlink(missing_ok=True)
 
