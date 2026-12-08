@@ -42,3 +42,4 @@ gatherUsageStats = false    # não envia estatísticas de uso para fora
 [client]
 showErrorDetails = "type"   # erro na tela sem caminhos/dados internos
 toolbarMode = "viewer"      # sem botão Deploy/menu de desenvolvedor (23/11)
+showSidebarNavigation = false   # portfólio: o menu agrupado vem de demo/menu_demo.json (igual ao do sistema real)

@@ -25,6 +25,12 @@ from .paths import DB_PATH, PROJECT_ROOT, pasta_boletos, pasta_cnab, pasta_temp_
 
 ARQUIVO_CONDICOES = PROJECT_ROOT / "config" / "condicoes_sem_boleto.txt"
 PAGINA_SAUDE = "pages/10_Saude_dos_Dados.py"
+# 03/12 (usuário): sub-liberação por aba. Chave = parte da permissão "faturamento/Saude_dos_Dados#<chave>" (lista igual
+# em portal/servidor/config.py, ABAS_DAS_PAGINAS: MUDAR NOS DOIS); nome = o da aba e o de `contagens`.
+ABAS_SAUDE = [("hoje", "Notas de hoje"), ("canceladas", "Canceladas"), ("erros", "Erros da importação"),
+              ("buracos", "Buracos na numeração"), ("sem_transp", "Vendas sem transportadora"),
+              ("boletos", "Boletos pendentes"), ("atualizacoes", "Atualizações"), ("fora_fretes", "Fora da aba Fretes"),
+              ("cnab", "CNAB x boletos"), ("pedido_nf", "Pedido x NF")]
 PAGINA_SEPARACAO = "pages/15_Separacao_de_Pedidos.py"
 PAGINA_FATURAR = "pages/17_Faturar.py"
 
@@ -174,6 +180,20 @@ def backup_atrasado(d):
     return b[1] is None or (datetime.now() - b[1]).days > DIAS_BACKUP_ALERTA
 
 
+
+def falhas_sem_solucao(d):
+    """Execuções da importação que não terminaram ok e AINDA não foram resolvidas por uma importação ok depois delas.
+    A importação em andamento agora (< 15 min, 13/11) não conta. 02/12 (usuário): o card de erros mostrava as 8 falhas do
+    mês, todas resolvidas 5 minutos depois (banco ocupado, rede fora, PC desligado no meio); agora conta só estas."""
+    falhas = d["execucoes_problema"]
+    if falhas.empty:
+        return falhas
+    if "situacao" in falhas:
+        from datetime import datetime, timedelta
+        recente = (datetime.now() - timedelta(minutes=15)).isoformat(timespec="seconds")
+        falhas = falhas[~((falhas["situacao"] == "em andamento") & (falhas["inicio"].astype(str) >= recente))]
+    return falhas[falhas["inicio"].astype(str) > (d.get("ultima_ok") or "")]
+
 def contagens(d):
     """{nome da aba: quantidade a resolver}, na ordem das abas."""
     pendentes = d["boletos"][d["boletos"]["situacao"].isin(["sem boleto", "quantidade diferente"])]
@@ -181,13 +201,7 @@ def contagens(d):
     boletos = int((hoje["situacao"] == "sem boleto").sum()) + int((pendentes["situacao"] == "sem boleto").sum()) \
         + int((hoje["situacao"] == "quantidade diferente").sum()) \
         + int((pendentes["situacao"] == "quantidade diferente").sum())
-    falhas = d["execucoes_problema"]
-    if not falhas.empty and "situacao" in falhas:   # 13/11: importação rodando agora (< 15 min) não é erro
-        from datetime import datetime, timedelta
-        recente = (datetime.now() - timedelta(minutes=15)).isoformat(timespec="seconds")
-        falhas = falhas[~((falhas["situacao"] == "em andamento") & (falhas["inicio"].astype(str) >= recente))]
-    # Falha seguida de uma importação ok já se resolveu (ex.: banco ocupado por um instante).
-    falhas_pendentes = int((falhas["inicio"].astype(str) > d["ultima_ok"]).sum()) if not falhas.empty else 0
+    falhas_pendentes = len(falhas_sem_solucao(d))
     return {
         "Erros da importação": len(d["erros_arquivos"]) + falhas_pendentes,
         "Buracos na numeração": int(d["buracos"]["quantidade"].sum()) if not d["buracos"].empty else 0,
@@ -212,12 +226,15 @@ def aviso(onde="lateral"):
     """Aviso de pendências: no menu lateral (todas as páginas) ou no topo da principal.
 
     Só para quem pode abrir a Saúde dos dados (12/11: a logística não vê)."""
-    from .portal import pode
+    from .portal import abas_liberadas, pode
 
     if not pode("faturamento/Saude_dos_Dados"):
         return
     try:
         cont = contar_agora(date.today().isoformat())
+        # 03/12: só as abas liberadas para a pessoa contam (o financeiro não vê "Buracos", então não soma)
+        vistas = {nome for _, nome in abas_liberadas("Saude_dos_Dados", ABAS_SAUDE)}
+        cont = {nome: n for nome, n in cont.items() if nome in vistas}
     except Exception as erro:   # o aviso nunca derruba uma página, mas diz que falhou
         if onde == "lateral":
             st.sidebar.caption(f"Aviso de pendências indisponível agora ({type(erro).__name__}: {erro})")

@@ -2,7 +2,8 @@
 
 - v2: forma de pagamento, parcelas e primeiro vencimento;
 - v5: CEP do destinatário e frete (CIF/FOB, volumes, espécie, pesos, CNPJ da
-  transportadora).
+  transportadora);
+- v17: parcelas da cobrança (tabela duplicatas: nº, vencimento, valor).
 Notas novas já chegam com esses campos; as antigas ficam vazias até este
 script reler o XML de cada uma. Só campos vazios são
 preenchidos (nada é sobrescrito). O arquivo de cada nota vem de
@@ -35,14 +36,19 @@ def completar(db_path=None, fontes=None):
     conn = get_connection(db_path)
     resultado = {"pendentes": 0, "preenchidas": 0, "sem_arquivo": 0, "erros": []}
     try:
+        # v17 (02/12): nota com parcelas e sem as duplicatas gravadas também é relida
+        tem_dup = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'duplicatas'").fetchone()
+        sem_dup = ("OR (n.qtd_parcelas > 0 AND NOT EXISTS (SELECT 1 FROM duplicatas x WHERE x.nota_id = n.id))"
+                   if tem_dup else "")
         pendentes = conn.execute(
-            """
+            f"""
             SELECT n.chave_nfe,
                    (SELECT group_concat(d.fonte || '|' || d.nome, '\n') FROM documentos_importados d
                      WHERE d.chave = n.chave_nfe AND d.tipo = 'nfe') AS arquivos
             FROM notas n
             WHERE n.qtd_parcelas IS NULL OR n.cep_dest IS NULL
                OR EXISTS (SELECT 1 FROM transportes t WHERE t.nota_id = n.id AND t.mod_frete IS NULL)
+               {sem_dup}
             """
         ).fetchall()
         resultado["pendentes"] = len(pendentes)

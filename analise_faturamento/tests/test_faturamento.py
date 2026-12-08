@@ -107,3 +107,23 @@ def test_portal_id_da_pagina():
     from dashboard.utils import portal
     assert portal.id_da_pagina("x/dashboard/app.py") == "inicio"
     assert portal.id_da_pagina("x/pages/10_Saude_dos_Dados.py") == "Saude_dos_Dados"
+
+
+def test_relatorio_de_vendas_com_condicao_e_aba_notas_depois_do_resumo():
+    """03/12 (usuário): coluna "Condição de pagamento" na aba das notas, que vem logo depois do Resumo no Excel."""
+    import io
+
+    import openpyxl
+    notas, itens, _ = _dados()
+    nfs = sorted(set(notas["numero"]))
+    cond = {int(nfs[0]): "035 - LINK PGTO 3X"}
+    r = rel.montar_vendas(notas, itens, "2026-10-01", "2026-10-31", condicoes_nf=cond)
+    d = [t for t in r.tabelas if t.nome == "Notas"][0].df
+    assert list(d.columns[:4]) == ["Nota", "Data", "Cliente", "Condição de pagamento"]
+    por_nf = dict(zip(d["Nota"].astype(int), d["Condição de pagamento"]))
+    assert por_nf[int(nfs[0])] == "LINK PGTO 3X"          # sem o código (03/12, usuário)
+    assert set(v for n, v in por_nf.items() if n != int(nfs[0])) <= {"pedido não encontrado"}
+    wb = openpyxl.load_workbook(io.BytesIO(rel.gerar_excel([r], "t", "out")))
+    assert wb.sheetnames[:2] == ["Resumo", "Vendas - Notas"]
+    sem = rel.montar_vendas(notas, itens, "2026-10-01", "2026-10-31")     # sem o mapa: sem a coluna
+    assert "Condição de pagamento" not in [t for t in sem.tabelas if t.nome == "Notas"][0].df.columns

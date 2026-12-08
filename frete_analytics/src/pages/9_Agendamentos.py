@@ -86,7 +86,18 @@ def gravar(original, editado, chave, funcao, rotulo):
         st.error(e)
     if not erros:
         st.session_state["ag_msg"] = f"{gravadas} {rotulo} atualizado(s)." if gravadas else "Nada mudou."
+        st.session_state["ag_tabela_n"] = st.session_state.get("ag_tabela_n", 0) + 1   # tabelas novas, sem edição velha
         st.rerun()
+
+
+def chave_editor(nome, numeros):
+    """07/12 (defeito real): o st.data_editor guarda as edições pela POSIÇÃO da linha. Depois de salvar, a lista é
+    reordenada (data agendada) e a edição antiga caía no pedido que passou a ocupar aquela posição: a OC e a data da loja
+    Lapa (334994) foram gravadas nos pedidos 334991 e 334968. A chave muda a cada gravação e sempre que a ordem das
+    linhas muda: edição de uma tabela antiga é descartada, nunca aplicada a outra linha."""
+    import hashlib
+    ordem = hashlib.sha1(",".join(str(int(n)) for n in numeros).encode()).hexdigest()[:10]
+    return f"{nome}_{st.session_state.get('ag_tabela_n', 0)}_{ordem}"
 
 
 # 26/11 (usuário): achar o pedido (ou a NF) digitando o número, sem procurar nas tabelas
@@ -131,7 +142,8 @@ else:
                    + ", ".join(f"{int(r.PEDIDO)} ({r.DATA_AGENDADA:%d/%m})" for r in faturar.itertuples()) + ".")
     with st.form("agenda_pedidos"):
         ed_ped = st.data_editor(
-            abertos, hide_index=True, width="stretch", key="ag_ped_editor", disabled=not pode_editar,
+            abertos, hide_index=True, width="stretch", key=chave_editor("ag_ped_editor", abertos["PEDIDO"]),
+            disabled=not pode_editar,
             # 26/11 (usuário): a data agendada logo depois da data do pedido e, em seguida, a situação
             column_order=["PEDIDO", "DATA_PEDIDO", "DATA_AGENDADA", "SITUACAO", "CLIENTE", "CIDADE", "BAIRRO",
                           "LIBERADO_EM", "PDF", "HORA", "PROTOCOLO", "OC", "OBSERVACAO", "ATUALIZADO"],
@@ -189,7 +201,8 @@ vista = df if mostrar == "todas" or NUM_BUSCA is not None else df[df["SITUACAO"]
 vista = vista.reset_index(drop=True)
 with st.form("agenda"):
     editado = st.data_editor(
-        vista, hide_index=True, width="stretch", key="ag_editor", disabled=not pode_editar,
+        vista, hide_index=True, width="stretch", key=chave_editor("ag_editor", vista["NF"]),
+        disabled=not pode_editar,
         # 26/11 (usuário): data agendada logo depois das datas e, em seguida, a situação
         column_order=["NF", "PEDIDO", "EMISSAO", "DATA_AGENDADA", "SITUACAO", "CLIENTE", "LOJA", "CIDADE", "BAIRRO",
                       "VOLUMES", "TRANSPORTADORA", "SAIU_EM", "HORA", "PROTOCOLO", "OC", "OBSERVACAO", "ATUALIZADO"],

@@ -74,6 +74,13 @@ REGISTRAR_COTACOES = "registrar_cotacoes"
 ROMANEIO_TRANSPORTADORA = "romaneio_transportadora"
 ATUALIZAR_PLANILHA = "atualizar_planilha"
 ROBO_PEDIDOS = "robo_pedidos"   # 26/11: ligar/desligar o robô e "Baixar pedidos agora" de outro PC
+# Painel financeiro (02/12, fase 1): dar "OK, conferido" na NF à vista/LINK PGTO sem pagamento lançado nas planilhas
+# do financeiro, de qualquer PC (perfil Financeiro). Sem ela, só este computador (alterar_dados).
+CONFERIR_PAGAMENTOS = "conferir_pagamentos"
+# 02/12 (usuário): "Marcar como pago" (à vista/LINK PGTO) de qualquer PC; grava UMA linha na planilha do financeiro.
+REGISTRAR_PAGAMENTO = "registrar_pagamento"
+# 04/12 (usuário): página Devoluções; marcar nota de devolução/troca de qualquer PC (perfis Faturamento e Financeiro)
+REGISTRAR_DEVOLUCOES = "registrar_devolucoes"
 # Mapa do estoque (26/11, usuário): página do próprio portal em /estoque. Ver = o mapa; editar = quantidade,
 # mover/tirar/colocar e marcar recontagem (gerenciador do estoque, inclusive pelo celular na rede).
 VER_ESTOQUE = "ver_estoque"
@@ -87,6 +94,8 @@ ESTOQUE_BANCO = DADOS / "estoque.db"
 PAGINAS = [
     ("faturamento", "inicio", "Faturamento", "Faturamento", "Visão geral do faturamento do mês"),
     ("faturamento", "Vendas", "Vendas", "Faturamento", "Vendas por cliente, produto e vendedor"),
+    ("faturamento", "Vendedores", "Vendedores", "Faturamento", "Faturamento por vendedor, clientes e carteira parada"),
+    ("faturamento", "Previsao", "Previsão", "Faturamento", "Previsão de fechamento do mês, com faixa e validação"),
     ("faturamento", "Transferencias", "Transferências", "Faturamento", "Transferências entre filiais"),
     ("faturamento", "Bonificacoes", "Bonificações", "Faturamento", "Bonificações enviadas"),
     ("faturamento", "CFOPs", "CFOPs", "Faturamento", "Operações por CFOP"),
@@ -99,9 +108,17 @@ PAGINAS = [
      "Pedidos sem NF, separação e conferência"),
     ("faturamento", "Faturar", "Faturar", "Controle",
      "Colar a mensagem do grupo, liberar para faturar, fila do robô e o pedido inteiro"),
+    ("faturamento", "Devolucoes", "Devoluções", "Controle",
+     "Nota refeita depois de uma devolução do cliente (troca): fora do faturamento"),
     ("faturamento", "Fitora", "Fitora", "Fitora", "Painel da filial Fitora"),
     ("faturamento", "Exportacao", "Exportação", "Faturamento", "Notas de exportação: países e produtos"),
     ("faturamento", "Fretes", "Fretes x faturamento", "Fretes", "Frete sobre o faturamento"),
+    # 02/12: painel financeiro (fase 1). Só Administrador e Financeiro (usuário: o perfil Faturamento não vê)
+    ("faturamento", "Financeiro", "Financeiro", "Financeiro",
+     "Títulos em atraso, pedidos à vista e LINK PGTO (planilhas do financeiro)"),
+    # 07/12 (usuário): página focada na cobrança diária. Só o perfil Financeiro (e o Administrador)
+    ("faturamento", "Cobranca", "Cobrança do dia", "Financeiro",
+     "Quem cobrar hoje, por cliente: texto pronto e retorno do contato"),
     ("fretes", "inicio", "Frete Analytics", "Fretes", "Análise dos fretes e das cotações"),
     ("fretes", "Cotacoes", "Cotações", "Fretes", "Nova cotação, em aberto e indicadores"),
     ("fretes", "Atualizar_planilha", "Atualizar planilha", "Fretes", "Linhas novas da aba Fretes"),
@@ -109,7 +126,7 @@ PAGINAS = [
     ("fretes", "Ocorrencias", "Ocorrências", "Fretes", "Atrasos, avarias e descontos"),
     ("fretes", "Romaneio", "Romaneio de entrega", "Fretes", "Romaneio das transportadoras (.docx)"),
     ("fretes", "Saidas_do_dia", "Saídas do dia", "Fretes", "Confirmar a saída dos romaneios"),
-    ("fretes", "Agendamentos", "Agendamentos", "Fretes", "Agenda de entrega (Bazar Estrela)"),
+    ("fretes", "Agendamentos", "Agendamentos", "Controle", "Agenda de entrega (Bazar Estrela)"),   # 04/12: no Controle (logística)
 ]
 
 APPS = {"faturamento": PORTA_FATURAMENTO, "fretes": PORTA_FRETES}
@@ -152,9 +169,55 @@ PAGINAS_PORTAL = [
 
 
 TODAS_PAGINAS = [permissao_pagina(a, p) for a, p, *_ in PAGINAS]
-TODAS_PERMISSOES = TODAS_PAGINAS + [ALTERAR_DADOS, REGISTRAR_SAIDA, ROMANEIO_LOGISTICA, AGENDAR_ENTREGAS,
+
+# 03/12 (usuário): sub-liberação por aba. Permissão "<app>/<página>#<chave>"; a página continua sendo a permissão
+# principal (sem ela, nada da página). Regra nos painéis (utils/portal.py, abas_liberadas): se nenhuma aba de um grupo
+# está marcada para a pessoa, ela vê todas as do grupo; marcando alguma, só as marcadas. As chaves são as mesmas do
+# código das páginas (MUDAR NOS DOIS).
+ABAS_DAS_PAGINAS = {
+    "faturamento/Saude_dos_Dados": [
+        ("hoje", "Notas de hoje"), ("canceladas", "Canceladas"), ("erros", "Erros da importação"),
+        ("buracos", "Buracos na numeração"), ("sem_transp", "Vendas sem transportadora"),
+        ("boletos", "Boletos pendentes"), ("atualizacoes", "Atualizações"), ("fora_fretes", "Fora da aba Fretes"),
+        ("cnab", "CNAB x boletos"), ("pedido_nf", "Pedido x NF")],
+    "faturamento/Fitora": [
+        ("faturamento", "Faturamento"), ("produtos", "Produtos"), ("clientes", "Clientes"),
+        ("marketing", "Marketing/Influencer"), ("classificar", "Classificar notas"), ("notas", "Notas")],
+    "faturamento/Faturar": [
+        ("pedidos", "Pedidos"), ("fila", "Fila de pedidos"), ("controle", "Controle"),
+        ("separados", "Pedidos: Separados"), ("prontos", "Pedidos: Prontos para faturar"),
+        ("aguardando_agendamento", "Pedidos: Aguardando agendamento"), ("faturados_hoje", "Pedidos: Faturados hoje"),
+        ("aguardando_separacao", "Pedidos: Aguardando separação"),
+        ("controle_sem_nf", "Controle: Pedidos sem NF"), ("canhotos", "Controle: Canhotos")],
+    "faturamento/Financeiro": [
+        # 07/12: "Vencidos ontem" e "Texto de cobrança" foram para a página Cobrança do dia
+        ("atrasos", "Atrasos"), ("juridico", "Protestos e jurídico"),
+        ("a_vencer", "A vencer"), ("cliente", "Ficha do cliente"),
+        ("avista", "À vista e Link"),
+        ("conferencia", "Conferência"), ("recebido", "Recebido")],
+    "faturamento/Cobranca": [("fila", "Fila do dia"), ("ontem", "Vencidos ontem"),
+                             ("vendedor", "Resumo por vendedor"), ("modelo", "Modelo do texto")],
+    "fretes/Cotacoes": [("nova", "Nova cotação"), ("aberto", "Em aberto"), ("indicadores", "Indicadores")],
+    # 04/12 (usuário): cada perfil vê só os relatórios marcados (o Líder da logística não vê Vendas nem Financeiro)
+    "faturamento/Relatorios": [
+        ("vendas", "Relatório: Vendas / Faturamento"), ("fretes", "Relatório: Fretes"),
+        ("completo", "Relatório: Completo (Vendas + Fretes)"), ("logistica", "Relatório: Logística"),
+        ("vendedores", "Relatório: Vendedores"), ("financeiro", "Relatório: Financeiro"),
+        ("fitora", "Relatório: Fitora")],
+}
+
+
+def permissao_aba(pagina, chave):
+    return f"{pagina}#{chave}"
+
+
+# cada página seguida das suas abas (assim a tela Perfis mostra as abas logo abaixo da página)
+TODAS_PAGINAS_E_ABAS = [x for pg in TODAS_PAGINAS
+                        for x in [pg] + [permissao_aba(pg, c) for c, _ in ABAS_DAS_PAGINAS.get(pg, [])]]
+TODAS_PERMISSOES = TODAS_PAGINAS_E_ABAS + [ALTERAR_DADOS, REGISTRAR_SAIDA, ROMANEIO_LOGISTICA, AGENDAR_ENTREGAS,
                                    EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS, REGISTRAR_COTACOES,
-                                   ROMANEIO_TRANSPORTADORA, ATUALIZAR_PLANILHA, ROBO_PEDIDOS,
+                                   ROMANEIO_TRANSPORTADORA, ATUALIZAR_PLANILHA, ROBO_PEDIDOS, CONFERIR_PAGAMENTOS,
+                                   REGISTRAR_PAGAMENTO, REGISTRAR_DEVOLUCOES,
                                    VER_ESTOQUE, EDITAR_ESTOQUE, ADMIN]
 
 # Perfis iniciais (o Administrador pode mudar depois na tela Perfis).
@@ -166,8 +229,10 @@ PERFIS_INICIAIS = {
                       TODAS_PERMISSOES),
     "Faturamento": ("Todos os painéis; pode importar, atualizar e registrar",
                     # 24/11: Separação de pedidos é a página da logística (o faturamento usa Faturar)
-                    [p for p in TODAS_PAGINAS if p != "faturamento/Separacao_de_Pedidos"]
-                    + [ALTERAR_DADOS, EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS]),
+                    # 02/12: o painel Financeiro também não (usuário: só Administrador e Financeiro)
+                    [p for p in TODAS_PAGINAS if p not in ("faturamento/Separacao_de_Pedidos", "faturamento/Financeiro",
+                                                           "faturamento/Cobranca")]
+                    + [ALTERAR_DADOS, EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS, REGISTRAR_DEVOLUCOES]),
     # 12/11 (usuário): logística não vê nada de transportadora/cotação, só o romaneio
     "Logística": ("Romaneio, saídas do dia e separação de pedidos",
                   ["fretes/Romaneio", "fretes/Saidas_do_dia",
@@ -182,7 +247,11 @@ PERFIS_INICIAIS = {
                    ["faturamento/inicio", "faturamento/Vendas", "faturamento/Transferencias",
                     "faturamento/Bonificacoes", "faturamento/CFOPs", "faturamento/Regioes",
                     "faturamento/Relatorios", "faturamento/Saude_dos_Dados",
-                    "faturamento/Resumo_do_dia", "faturamento/Fitora"]),
+                    "faturamento/Resumo_do_dia", "faturamento/Fitora",
+                    "faturamento/Financeiro", CONFERIR_PAGAMENTOS,     # 02/12: painel financeiro
+                    "faturamento/Cobranca",                            # 07/12: cobrança do dia
+                    REGISTRAR_PAGAMENTO,
+                    "faturamento/Devolucoes", REGISTRAR_DEVOLUCOES]),     # 04/12: devoluções/trocas
     "Consulta": ("Só os resumos: faturamento, resumo do dia e indicadores",
                  ["faturamento/inicio", "faturamento/Resumo_do_dia",
                   "fretes/inicio"]),   # 24/11: Indicadores de cotação virou aba de Cotações
@@ -200,12 +269,21 @@ ROTULOS_PERMISSAO = {ALTERAR_DADOS: "Alterar dados (importar, atualizar, registr
                      ROMANEIO_TRANSPORTADORA: "Fazer romaneio de qualquer transportadora (de qualquer PC da rede)",
                      ATUALIZAR_PLANILHA: "Atualizar a planilha FRETES MENSAIS (de qualquer PC da rede)",
                      ROBO_PEDIDOS: "Robô e Fila de pedidos: colar mensagens, ligar/desligar o robô e mandar baixar agora (de qualquer PC da rede; o robô roda no computador do faturamento)",
+                     CONFERIR_PAGAMENTOS: "Financeiro: dar OK em NF à vista/LINK PGTO sem pagamento lançado "
+                                          "(de qualquer PC da rede)",
+                     REGISTRAR_DEVOLUCOES: "Devoluções: marcar nota de devolução/troca (sai do faturamento) de qualquer PC "
+                                           "da rede",
+                     REGISTRAR_PAGAMENTO: "Financeiro: marcar pedido à vista/LINK PGTO como pago e gravar a linha na "
+                                          "planilha do financeiro (de qualquer PC da rede)",
                      VER_ESTOQUE: "Estoque · Mapa do estoque (ver)",
                      EDITAR_ESTOQUE: "Editar o estoque no mapa: quantidade, mover, tirar, colocar e recontagem "
                                      "(de qualquer PC ou celular da rede)",
                      ADMIN: "Administrar o portal (usuários, perfis, registro de acesso)"}
 for _a, _p, _t, _g, _d in PAGINAS:
     ROTULOS_PERMISSAO[permissao_pagina(_a, _p)] = f"{_g} · {_t}"
+for _pg, _abas in ABAS_DAS_PAGINAS.items():
+    for _c, _r in _abas:
+        ROTULOS_PERMISSAO[permissao_aba(_pg, _c)] = f"↳ aba {_r}"
 
 
 def ips_da_rede():

@@ -275,7 +275,7 @@ notas_venda = notas_venda[
 # caminho até ele; ver rel.composicao_faturamento.
 from utils import relatorios as rel
 
-composicao = rel.composicao_faturamento(notas_venda, itens_filtrados, impostos)
+composicao = rel.composicao_faturamento(notas_venda, itens_filtrados, impostos, notas=notas_filtradas)
 
 faturamento = composicao["faturamento"]
 
@@ -423,6 +423,9 @@ with col5:
         moeda(impostos_total),
         f"{percentual_impostos:.1f}% do faturamento",
     )
+
+# 04/12 (usuário): o aviso azul de Devolução/Troca saiu da Visão geral; a informação fica só na página Devoluções
+# (e na linha informativa do caminho do bruto ao faturamento / relatórios).
 
 
 # =========================================================

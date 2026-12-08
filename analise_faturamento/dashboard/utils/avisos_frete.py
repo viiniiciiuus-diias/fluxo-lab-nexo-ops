@@ -85,6 +85,71 @@ def _atuais(conn_frete, tabela, chave):
         f"SELECT {chave}, situacao FROM {tabela} WHERE id IN (SELECT MAX(id) FROM {tabela} GROUP BY {chave})")}
 
 
+# 03/12 (usuário): "apenas nos pedidos da Bazar Estrela, quando for liberado, deve aparecer uma coluna de data de agendamento".
+RAIZ_BAZAR_ESTRELA = "52345678"
+
+
+def _agendamentos_completos(conn_frete, tabela, chave):
+    """{numero: (situacao, data_agendada, hora)} da última anotação de cada pedido/NF (só leitura)."""
+    if conn_frete is None or not _tem(conn_frete, tabela):
+        return {}
+    return {int(r[0]): (r[1], r[2], r[3]) for r in conn_frete.execute(
+        f"""SELECT {chave}, situacao, data_agendada, COALESCE(hora, '') FROM {tabela}
+            WHERE id IN (SELECT MAX(id) FROM {tabela} GROUP BY {chave})""")}
+
+
+def texto_agendamento(situacao, data_agendada=None, hora=""):
+    """"📅 05/12 09:00" (agendado), "⚠️ A agendar", "⚠️ Reagendar", "✅ Entregue"."""
+    if situacao in (None, "", PENDENTES[0]) and not data_agendada:
+        return "⚠️ A agendar"
+    if situacao == PENDENTES[1]:
+        return "⚠️ Reagendar" + (f" (era {date.fromisoformat(data_agendada[:10]):%d/%m})" if data_agendada else "")
+    if situacao == "Entregue":
+        return "✅ Entregue"
+    if data_agendada:
+        return f"📅 {date.fromisoformat(data_agendada[:10]):%d/%m}" + (f" {hora}" if hora else "")
+    return f"⚠️ {situacao}"
+
+
+def agendamento_dos_pedidos(conn_frete, pedidos):
+    """{pedido: texto} só para os pedidos da Bazar Estrela. `pedidos`: [(pedido, cnpj, nf ou None)].
+    Vale a anotação da NF (página Agendamentos) e, sem ela, a do pedido; sem nada = "A agendar"."""
+    arm = [(int(p), nf) for p, cnpj, nf in pedidos if str(cnpj or "")[:8] == RAIZ_BAZAR_ESTRELA]
+    if not arm:
+        return {}
+    ag_nf = _agendamentos_completos(conn_frete, "agendamentos", "nf")
+    ag_ped = _agendamentos_completos(conn_frete, "agendamentos_pedido", "pedido")
+    out = {}
+    for p, nf in arm:
+        try:
+            nf = int(nf) if nf is not None and not (isinstance(nf, float) and np.isnan(nf)) else None
+        except (TypeError, ValueError):
+            nf = None
+        reg = (ag_nf.get(nf) if nf else None) or ag_ped.get(p)
+        out[p] = texto_agendamento(*reg) if reg else texto_agendamento(None)
+    return out
+
+
+def datas_dos_pedidos(conn_frete, pedidos):
+    """07/12: {pedido: "AAAA-MM-DD"} da data combinada dos pedidos da Bazar Estrela (mesma prioridade de
+    `agendamento_dos_pedidos`: NF > pedido). Só quando o texto seria "📅" (agendado com data; Reagendar e Entregue não)."""
+    arm = [(int(p), nf) for p, cnpj, nf in pedidos if str(cnpj or "")[:8] == RAIZ_BAZAR_ESTRELA]
+    if not arm:
+        return {}
+    ag_nf = _agendamentos_completos(conn_frete, "agendamentos", "nf")
+    ag_ped = _agendamentos_completos(conn_frete, "agendamentos_pedido", "pedido")
+    out = {}
+    for p, nf in arm:
+        try:
+            nf = int(nf) if nf is not None and not (isinstance(nf, float) and np.isnan(nf)) else None
+        except (TypeError, ValueError):
+            nf = None
+        reg = (ag_nf.get(nf) if nf else None) or ag_ped.get(p)
+        if reg and reg[1] and texto_agendamento(*reg).startswith("📅"):
+            out[p] = str(reg[1])[:10]
+    return out
+
+
 def sem_agendamento(conn_frete, conn_fat, hoje, dias=DIAS_SEM_AGENDAMENTO, vinculo=None):
     """[{nf, cliente, loja, cidade, dias}] das NFs de cliente que agenda ainda sem data combinada.
     `vinculo`: {nf: pedido}; None = `consulta.vinculos(conn_fat)` (só calculado se algum pedido tiver agendamento)."""

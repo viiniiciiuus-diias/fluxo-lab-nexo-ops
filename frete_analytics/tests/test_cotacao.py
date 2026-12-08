@@ -35,7 +35,7 @@ def test_codigo_caixa(texto, esperado):
 
 
 def test_mensagem_transportadora():
-    g = mensagem_grupo.interpretar("Pedido:1001/Ordem:004933\nTransportadora \n2 cx n2\n6 cx n4r\n8 vol.\n15:39-15:45\n03/11/2026\nLARISSA")
+    g = mensagem_grupo.interpretar("Pedido:1001/Ordem:004933\nTransportadora \n2 cx n2\n6 cx n4r\n8 vol.\n15:39-15:45\n03/11/2026\nJULIANA")
     assert g["pedido"] == 1001 and g["ordem"] == "004933" and g["tipo"] == "TRANSPORTADORA"
     assert [(c["quantidade"], c["codigo"]) for c in g["caixas"]] == [(2, "CX 2"), (6, "CX 4R")]
     assert g["total_volumes"] == 8 and g["avisos"] == []
@@ -224,3 +224,49 @@ def test_previsao_do_frete_pelo_historico():
     tabela = sugestoes.com_previsao(pd.DataFrame({"Transportadora": ["KRONOS", "TEX"]}), base, "SP", 10)
     assert tabela["Previsão (R$)"].iloc[0] == 200.0 and pd.isna(tabela["Previsão (R$)"].iloc[1])
     assert tabela["Base da previsão"].iloc[1] == "sem histórico suficiente"
+
+
+def test_exemplar_so_cota_com_a_mistral():
+    """03/12 (usuário): no cliente EXEMPLAR a cotação mostra só a Mistral; os outros clientes não mudam."""
+    from cotacao import sugestoes as sg
+    assert sg.transportadora_fixa("EXEMPLAR COMERCIO LTDA") == "MISTRAL"
+    assert sg.transportadora_fixa("Exemplar Nutrition") == "MISTRAL"
+    assert sg.transportadora_fixa("CLIENTE TESTE LTDA") is None and sg.transportadora_fixa(None) is None
+    cobertura = [{"transportadora": "KRONOS", "situacao": "Atende"}, {"transportadora": "MISTRAL", "situacao": "Atende"}]
+    tabela = sg.montar(cobertura, None, colunas_tabela=["KRONOS", "MISTRAL"])
+    assert len(tabela) > 1
+    assert list(sg.so_a_transportadora(tabela, "MISTRAL")["Transportadora"]) == ["MISTRAL"]
+
+
+def test_leitura_da_oc_fica_em_disco(tmp_path, monkeypatch):
+    """03/12 (velocidade): o PDF já lido não é relido, nem depois de reabrir o painel (memória vazia)."""
+    from cotacao import agendamentos as ag
+
+    monkeypatch.setattr(ag, "ARQUIVO_LEITURAS", tmp_path / "leituras.json")
+    monkeypatch.setattr(ag, "_DISCO", [])
+    monkeypatch.setattr(ag, "_CACHE_OC", {})
+    pdf = tmp_path / "pedido_1.pdf"
+    pdf.write_text("x")
+    lidos = []
+
+    def ler(c):
+        lidos.append(c)
+        return "OC123456"
+    assert ag._ler_com_cache(("pedido", 1, ""), pdf, ler) == "OC123456"
+    monkeypatch.setattr(ag, "_DISCO", [])          # painel reaberto: memória vazia, disco cheio
+    monkeypatch.setattr(ag, "_CACHE_OC", {})
+    assert ag._ler_com_cache(("pedido", 1, ""), pdf, ler) == "OC123456"
+    assert len(lidos) == 1
+
+
+def test_troca_sem_saida_fica_fora_do_romaneio():
+    """04/12: NF marcada como devolução/troca no faturamento, sem nova saída de mercadoria, não vai para romaneio/aba Fretes."""
+    import sqlite3
+
+    from cotacao import atualizador
+    c = sqlite3.connect(":memory:")
+    assert atualizador.nfs_troca_sem_saida(c) == set()          # banco sem a tabela
+    c.execute("CREATE TABLE notas_troca (nf INTEGER, sai_mercadoria INTEGER, desfeito_em TEXT)")
+    c.executemany("INSERT INTO notas_troca VALUES (?, ?, ?)",
+                  [(281210, 0, None), (281574, 1, None), (281575, 0, "2026-12-04")])
+    assert atualizador.nfs_troca_sem_saida(c) == {281210}

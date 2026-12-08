@@ -224,3 +224,75 @@ def test_ranking_por_loja():
     assert list(r["pct"].round(1)) == [60.0, 20.0, 20.0] and r["pct_acum"].iloc[-1] == 100
     assert list(r["ticket"]) == [100.0, 50.0, 100.0]
     assert fitora.ranking_lojas(cli.iloc[0:0]).empty
+
+
+def test_transferencia_fora_do_faturamento_e_dos_clientes(tmp_path):
+    """03/12 (usuário pôs a classe "transferencia"): CFOP 5151/5152/6151/6152 já vem marcada; não é venda nem cliente."""
+    import pandas as pd
+
+    from dashboard.utils import fitora as nf
+
+    notas = pd.DataFrame([
+        {"chave": "T" * 44, "numero": 9, "data": "2026-12-01", "destinatario": "MATRIZ EXEMPLO LTDA",
+         "documento": "99999999000191", "uf": "SP", "valor_total": 2203.12, "influencer": None, "itens_ok": 1},
+        {"chave": "V" * 44, "numero": 10, "data": "2026-12-01", "destinatario": "LOJA EXEMPLO",
+         "documento": "22222222000191", "uf": "SP", "valor_total": 400.0, "influencer": None, "itens_ok": 1},
+    ])
+    itens = pd.DataFrame([
+        {"chave": "T" * 44, "codigo": "P1", "descricao": "WHEY", "cfop": "5151", "quantidade": 1, "valor_liquido": 2203.12},
+        {"chave": "V" * 44, "codigo": "P1", "descricao": "WHEY", "cfop": "5102", "quantidade": 1, "valor_liquido": 400.0},
+    ])
+    n, _ = nf.preparar(notas, itens)
+    assert dict(zip(n["numero"], n["tipo"])) == {9: "transferência", 10: "venda"}
+    assert dict(zip(n["numero"], n["classe"])) == {9: nf.TRANSF, 10: nf.A_CLASSIFICAR}
+    r = nf.resumo(n)
+    assert (r["faturamento"], r["notas_transf"], r["valor_transf"]) == (400.0, 1, 2203.12)
+    # venda marcada à mão como transferência não conta como cliente
+    n2, _ = nf.preparar(notas, itens, {"V" * 44: nf.TRANSF})
+    assert nf.resumo(n2)["clientes"] == 0
+    assert nf.CLASSES[nf.TRANSF] == "Transferencia"
+    banco = tmp_path / "fitora.db"
+    import sqlite3
+    with sqlite3.connect(banco) as c:
+        c.execute("CREATE TABLE notas (chave TEXT)")
+    assert nf.classificar({"T" * 44: "transferencia"}, "teste", banco) == 1
+
+
+def test_relatorio_da_fitora():
+    """03/12 (usuário): relatório à parte da Fitora (lojas, influencers, tudo faturado), Excel e PDF."""
+    import pandas as pd
+
+    from dashboard.utils import fitora as nf
+    from dashboard.utils import relatorio_fitora as rn
+    from dashboard.utils import relatorios as R
+
+    rfl = nf.RFL_RAIZ
+    notas = pd.DataFrame([
+        {"chave": "A" * 44, "numero": 1, "data": "2026-11-03", "destinatario": "LOJA UM - RFL", "documento": rfl + "000101",
+         "uf": "SP", "valor_total": 1000.0, "influencer": None, "itens_ok": 1, "natureza": "VENDA"},
+        {"chave": "B" * 44, "numero": 2, "data": "2026-11-04", "destinatario": "LOJA DOIS - RFL", "documento": rfl + "000202",
+         "uf": "SP", "valor_total": 500.0, "influencer": None, "itens_ok": 1, "natureza": "VENDA"},
+        {"chave": "C" * 44, "numero": 3, "data": "2026-11-05", "destinatario": "PESSOA EXEMPLO", "documento": "12345678901",
+         "uf": "RJ", "valor_total": 300.0, "influencer": "PESSOA EXEMPLO", "itens_ok": 1, "natureza": "REMESSA"},
+        {"chave": "D" * 44, "numero": 4, "data": "2026-11-06", "destinatario": "MATRIZ EXEMPLO", "documento": "99999999000191",
+         "uf": "SP", "valor_total": 200.0, "influencer": None, "itens_ok": 1, "natureza": "TRANSFERENCIA"},
+    ])
+    itens = pd.DataFrame([
+        {"chave": "A" * 44, "codigo": "P1", "descricao": "WHEY", "cfop": "5102", "quantidade": 2, "valor_liquido": 1000.0},
+        {"chave": "B" * 44, "codigo": "P2", "descricao": "CREATINA", "cfop": "5102", "quantidade": 1, "valor_liquido": 500.0},
+        {"chave": "C" * 44, "codigo": "P1", "descricao": "WHEY", "cfop": "5910", "quantidade": 3, "valor_liquido": 300.0},
+        {"chave": "D" * 44, "codigo": "P1", "descricao": "WHEY", "cfop": "5151", "quantidade": 1, "valor_liquido": 200.0},
+    ])
+    n, i = nf.preparar(notas, itens)
+    r = rn.montar(n, i, pd.Timestamp("2026-11-01").date(), pd.Timestamp("2026-11-30").date())
+    kpis = {k[0]: k[1] for k in r.kpis}
+    assert kpis["Faturamento (valor cobrado)"] == 1500.0 and kpis["Lojas atendidas"] == 2
+    assert kpis["Marketing/Influencer"] == 300.0 and kpis["Transferências"] == 200.0
+    t = {x.nome: x.df for x in r.tabelas}
+    assert list(t["Top lojas"]["Loja"]) == ["LOJA UM - RFL", "LOJA DOIS - RFL"]
+    assert list(t["Marketing e influencers"]["Destinatário"]) == ["PESSOA EXEMPLO"]
+    assert set(t["Por tipo de nota"]["Tipo de nota"]) == {"Venda", "Marketing/Influencer", "Transferência"}
+    assert len(t["Notas"]) == 4 and list(t["Transferências"]["NF"]) == [4]
+    assert R.gerar_pdf([r], "Relatório Fitora", "nov/26")[:4] == b"%PDF"
+    assert R.gerar_excel([r], "Relatório Fitora", "nov/26")[:2] == b"PK"
+    assert rn.montar(n, i, pd.Timestamp("2025-01-01").date(), pd.Timestamp("2025-01-31").date()).vazio

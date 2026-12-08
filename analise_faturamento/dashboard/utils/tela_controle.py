@@ -70,8 +70,16 @@ def parados(quadro, hoje, chave):
         metric_card("Sem NF (em aberto)", len(aberto), f"{len(lista)} há {dias}+ dia(s) útil(eis)"
                     + (f" · {n_fora} de clientes fora do aviso" if n_fora else ""))
     with c2:
-        metric_card("Aguardando separação", int((aberto["situacao"] == sep.AGUARDANDO).sum()),
-                    f"{int((aberto['situacao'] == sep.EM_SEPARACAO).sum())} em separação agora")
+        # 27/11 (usuário): sem contar os clientes de agendamento (fora do aviso: Bazar Estrela, MEGAMAX), que ficam
+        # esperando a data combinada e não são trabalho da separação agora
+        fora = aberto["sem_aviso"].fillna(False).astype(bool)
+        aguardando = aberto["situacao"] == sep.AGUARDANDO
+        n_agend = int((aguardando & fora).sum())
+        metric_card("Aguardando separação", int((aguardando & ~fora).sum()),
+                    f"{int((aberto['situacao'] == sep.EM_SEPARACAO).sum())} em separação agora"
+                    + (f" · {n_agend} de agendamento fora da conta" if n_agend else ""),
+                    ajuda="Pedidos liberados que a logística ainda não separou, sem contar os clientes de agendamento "
+                          "(Bazar Estrela, MEGAMAX e outros marcados como fora do aviso), que esperam a data combinada.")
     with c3:
         metric_card("Separados hoje", int((quadro["fim"].dt.date == hoje).sum()), f"de {len(hoje_q)} liberados hoje")
     with c4:

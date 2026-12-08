@@ -99,11 +99,12 @@ def test_condicao_de_pagamento_e_boleto(banco):
     assert r[1] == ("145 - 40 DDL", True) and r[2][1] is False and r[3][1] is False and r[4] == ("", None)
 
 
-def test_canhoto_na_pasta_comum(banco, tmp_path):
+def test_canhoto_na_pasta_comum(banco, tmp_path, monkeypatch):
     """24/11: canhoto enviado pelo Faturar vai para a mesma pasta do Saídas do dia; nunca sobrescreve."""
     import pytest
 
-    from dashboard.utils import canhotos
+    from dashboard.utils import canhotos, consulta
+    monkeypatch.setattr(consulta, "DB_FRETE", tmp_path / "sem_frete.db")   # portfólio: não depende do banco de fretes
     from dashboard.utils.db import get_connection
 
     pasta = tmp_path / "CANHOTOS"
@@ -114,7 +115,7 @@ def test_canhoto_na_pasta_comum(banco, tmp_path):
             canhotos.salvar(conn, 281401, b"texto qualquer", "teste", pasta)
         d1 = canhotos.salvar(conn, 281401, b"%PDF-1.4 x", "teste", pasta)
         d2 = canhotos.salvar(conn, 281401, b"\x89PNG x", "teste", pasta)
-        assert (d1.name, d2.name) == ("CANHOTO 000281401.pdf", "CANHOTO 000281401_v2.png")
+        assert (d1.name, d2.name) == ("NF 281401 - NOSSO CARRO.pdf", "NF 281401 - NOSSO CARRO_v2.png")   # 02/12: nome novo (sem transportadora)
         assert conn.execute("SELECT COUNT(*) FROM canhotos_recebidos WHERE nf = 281401").fetchone()[0] == 2
     achados = canhotos.na_pasta(pasta, segundos=0)
     assert set(achados) == {281400, 281401} and achados[281401].endswith("_v2.png")

@@ -160,7 +160,7 @@ def mostrar():
                 height=180,
                 placeholder="Cole aqui uma ou várias mensagens (ex.: PEDIDO: 353693 / ORDEM: 004956 ...). "
                             "Vale lista: \"Pedido influencer liberado: 126154, 126164\" ou um número por linha.",
-                help="Só o número do pedido, a ordem e o tipo de envio são guardados; o texto é descartado.",
+                help="Ficam guardados o número do pedido, a ordem, o tipo de envio e a observação (o que vem depois do número na mesma linha, ex.: \"(Obs faturamento: Cliente Suframa)\"), que aparece no Faturar. O resto do texto é descartado.",
             )
             enviar = st.form_submit_button("Adicionar à fila", type="primary")
         if enviar:
@@ -177,6 +177,8 @@ def mostrar():
                        if r.get("influencer") else "")
                     + (f"; estava(m) encerrado(s) e foi(ram) reaberto(s): {', '.join(map(str, r['reabertos']))}"
                        if r.get("reabertos") else "")
+                    + (f"; observação guardada (aparece no Faturar): {', '.join(map(str, r['observacoes']))}"
+                       if r.get("observacoes") else "")
                     + "."
                 )
                 st.rerun()

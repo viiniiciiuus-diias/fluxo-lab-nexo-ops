@@ -233,3 +233,49 @@ def test_nf_cancelada_ja_na_planilha(tmp_path):
     assert c.loc[1010, "linha"] == 3                                  # linha no Excel (cabeçalho = 1)
     assert "está sem VALOR DO FRETE" in c.loc[1010, "aviso"]          # a nova (1012) ficou sem frete
     assert at.canceladas_na_planilha(fretes[fretes["NF"] == 1000], fat).empty
+
+
+def test_cotacoes_juntas_dividem_o_frete_pelo_valor_das_nfs(tmp_path):
+    """01/12 (usuário): pedido 409984 junto com a cotação do 406260 (entregues juntos, frete proporcional à nota)."""
+    from cotacao import rateio
+    fat = _banco_faturamento(tmp_path / "fat.db")
+    cot = registro.conectar(tmp_path / "cot.db")
+    registro.registrar_cotacao(cot, 5001, ["TEX", "KRONOS"])
+    registro.anotar(cot, 5001, "TEX", registro.RESPONDEU, valor=130, prazo=8)
+    registro.anotar(cot, 5001, "KRONOS", registro.RESPONDEU, valor=150, prazo=6)
+    registro.registrar_cotacao(cot, 5002, ["TEX"])                     # o outro pedido, ainda esperando resposta
+    with pytest.raises(ValueError, match="mesmo"):
+        registro.juntar_cotacao(cot, 5001, 5001)
+    with pytest.raises(ValueError, match="sem cotação"):
+        registro.juntar_cotacao(cot, 7777, 5002)
+    registro.juntar_cotacao(cot, 5001, 5002, "mesma entrega", "maria")
+    with pytest.raises(ValueError, match="já está junto"):
+        registro.juntar_cotacao(cot, 5001, 5002)
+    with pytest.raises(ValueError, match="junte o"):
+        registro.juntar_cotacao(cot, 5002, 8888)
+    assert registro.juntas(cot) == {5002: 5001}
+    assert registro.grupo_da_cotacao(cot, 5002) == (5001, [5001, 5002])
+    assert registro.sem_resposta(cot, horas=0) == []                   # o juntado não espera mais resposta
+
+    fretes = pd.DataFrame({"NF": [1000], "DATA": [pd.Timestamp("2026-11-05")], "TRANSPORTADORA": ["TEX"]})
+    periodo = dict(desde=date(2026, 11, 1), ate=date(2026, 11, 30))
+    lf, _, _ = at.montar_previa(fretes, pd.DataFrame({"Pedido": [4000]}), fat, cot, **periodo)
+    a = lf.set_index("NF").loc[1001]                                   # a NF do outro pedido ainda não existe
+    assert pd.isna(a["VALOR DO FRETE"]) and "falta a NF do(s) pedido(s) 5002" in a["avisos"]
+
+    # sai a NF do pedido 5002 (mesmo transporte): o frete da TEX (130) é dividido pelo valor das duas NFs
+    fat.execute("INSERT INTO v_frete_nf VALUES (" + ",".join("?" * 17) + ")",
+                (1006, "2026-11-06", "AUTORIZADA", 1, "CLIENTE A", "666", "QUARAI", "RS", "97560000", 2857.41,
+                 "TTEX TRANSPORTES E LOGISTICA LTDA", "TTEX TRANSPORTES E LOGISTICA LTDA", "0", 4, 4, None, CH))
+    fat.execute("INSERT INTO pedidos_pdf VALUES (5002, 1, '2026-11-05', '666', 2857.41, NULL)")
+    fat.commit()
+    lf, lh, _ = at.montar_previa(fretes, pd.DataFrame({"Pedido": [4000]}), fat, cot, **periodo)
+    linhas = lf.set_index("NF")
+    esperado = rateio.calcular_rateio(130, [8572.23, 2857.41])
+    assert linhas.loc[1001, "VALOR DO FRETE"] == float(esperado[0]) and linhas.loc[1006, "VALOR DO FRETE"] == float(esperado[1])
+    assert round(linhas.loc[1001, "VALOR DO FRETE"] + linhas.loc[1006, "VALOR DO FRETE"], 2) == 130
+    assert "dividido pelo valor das NFs 1001, 1006" in linhas.loc[1006, "avisos"]
+    assert set(lh["NF"]) == {1001}                                     # historico só da cotação principal
+
+    registro.desfazer_juntada(cot, 5002)
+    assert registro.juntas(cot) == {}

@@ -494,6 +494,16 @@ def condicoes_dos_pedidos(conn, sem_boleto_codigos=None):
     return r
 
 
+def condicoes_das_nfs(conn, sem_boleto_codigos=None):
+    """03/12 (usuário: condição de pagamento nos relatórios de vendas): {nf: condição} pela NF -> pedido
+    (`consulta.vinculos`: à mão > lido do Protheus > CNPJ + valor + data) e a condição do PDF do pedido.
+    NF sem pedido ligado fica de fora; pedido sem condição lida = ""."""
+    from . import consulta
+    nf_pedido = consulta.vinculos(conn)[0]
+    cond = condicoes_dos_pedidos(conn, sem_boleto_codigos)
+    return {int(nf): cond.get(int(p), ("", None))[0] for nf, p in nf_pedido.items()}
+
+
 # ---------------------------------------------------------------- caixas e volumes pela separação (25/11)
 # Pedido do usuário (25/11): parar de usar o WhatsApp; a logística anota as caixas na própria separação e o faturamento
 # vê em Faturar > Separados / Prontos para faturar. Tipos = aba de medidas da planilha FRETES ESTADOS X TRANSP

@@ -25,6 +25,26 @@ def moeda(valor):
     )
 
 
+def _e_coluna_de_reais(config):
+    tc = config.get("type_config") if isinstance(config, dict) else None
+    return bool(tc) and tc.get("type") == "number" and str(tc.get("format") or "").startswith("R$")
+
+
+def dataframe_brl(data, *args, column_config=None, **kwargs):
+    """st.dataframe com as colunas de reais no padrão brasileiro (R$ 1.234,56). 07/12: o formato do Streamlit
+    ("R$ %.2f") só sabe o americano (R$ 1234.56). Mesma técnica do frete_analytics (utils/formato.tabela): um Styler do
+    pandas mostra o texto formatado e a tabela continua ordenando pelo número. A coluna sai do column_config porque o
+    formato de lá passaria por cima do Styler."""
+    if isinstance(data, pd.DataFrame) and column_config:
+        reais = [c for c, cfg in column_config.items() if c in data.columns and _e_coluna_de_reais(cfg)]
+        if reais and data.columns.is_unique:
+            if not data.index.is_unique:        # o Styler exige índice sem repetição
+                data = data.reset_index(drop=True)
+            column_config = {c: cfg for c, cfg in column_config.items() if c not in reais}
+            data = data.style.format({c: (lambda v: "" if v is None or pd.isna(v) else moeda(v)) for c in reais})
+    return st.dataframe(data, *args, column_config=column_config, **kwargs)
+
+
 def preparar_documentos(notas, itens, tipo_operacao):
     itens_operacao = itens[itens["tipo_operacao"] == tipo_operacao].copy()
     if itens_operacao.empty:
@@ -75,6 +95,54 @@ def media_do_periodo(documentos, granularidade):
     return total / n, f"por mês · {n} mês(es) com faturamento"
 
 
+def _condicoes_das_nfs():
+    """{nf: condição} e os códigos sem boleto (faturamento.db só leitura). None se o banco não responder."""
+    import sqlite3
+    from contextlib import closing
+
+    from . import separacao
+    from .paths import DB_PATH
+    from .pendencias import ARQUIVO_CONDICOES
+    from .saude import ler_condicoes_sem_boleto
+    codigos = ler_condicoes_sem_boleto(ARQUIVO_CONDICOES)
+    try:
+        with closing(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30)) as conn:
+            return separacao.condicoes_das_nfs(conn, codigos), codigos
+    except Exception:
+        return None, codigos
+
+
+def _por_condicao(documentos):
+    """03/12 (usuário): vendas por forma e por condição de pagamento (condição do PDF do pedido ligado à NF)."""
+    from . import vendas_condicao
+    cond_nf, codigos = _condicoes_das_nfs()
+    if cond_nf is None:
+        st.caption("Vendas por condição de pagamento: banco indisponível agora.")
+        return
+    base = documentos.rename(columns={"valor_liquido": "valor"})
+    por_forma, por_cond = vendas_condicao.tabelas(base, cond_nf, codigos)
+    st.subheader("Por condição de pagamento")
+    col_a, col_b = st.columns(2)
+    with col_a:
+        fig = px.bar(por_forma.sort_values("Faturamento"), x="Faturamento", y="Forma de pagamento", orientation="h",
+                     text=por_forma.sort_values("Faturamento")["Faturamento"].map(moeda))
+        fig.update_yaxes(title="")
+        aplicar_tema(fig, height=320)
+        fig.update_layout(height=320, xaxis_title="Faturamento (valor cobrado)", margin=dict(l=10, r=130, t=20, b=30))
+        fig.update_traces(textposition="outside", cliponaxis=False,
+                          hovertemplate="<b>%{y}</b><br>R$ %{x:,.2f}<extra></extra>")
+        st.plotly_chart(fig, width="stretch")
+    with col_b:
+        st.dataframe(por_cond, hide_index=True, width="stretch", height=320, column_config={
+            "Faturamento": st.column_config.NumberColumn(format="R$ %.2f"),
+            "Ticket médio": st.column_config.NumberColumn(format="R$ %.2f"),
+            "% do total": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=100)})
+    sem = por_forma.loc[por_forma["Forma de pagamento"] == vendas_condicao.SEM_PEDIDO, "Notas"].sum()
+    st.caption("A condição vem do PDF do pedido ligado a cada NF (o XML não traz). Forma de pagamento pelas regras já "
+               "combinadas: LINK PGTO, À VISTA, entrada no ATO, códigos sem boleto."
+               + (f" {int(sem)} nota(s) sem pedido ligado." if sem else ""))
+
+
 def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, mostrar_total=False):
     inject_card_css()
     itens_operacao, documentos = preparar_documentos(notas, itens, tipo_operacao)
@@ -90,7 +158,7 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
         # Mesmo número da página principal e dos relatórios (definição de 09/11):
         # faturamento = valor COBRADO por nota = vNF - itens bonificados da nota.
         vendas_n = rel.notas_de_venda(notas, itens)
-        comp = rel.composicao_faturamento(vendas_n, itens)
+        comp = rel.composicao_faturamento(vendas_n, itens, notas=notas)
         cobrado = rel.valor_cobrado_por_nota(vendas_n, itens)
         documentos["valor_liquido"] = documentos["numero"].map(cobrado).fillna(documentos["valor_liquido"])
         bruto, descontos = comp["bruto"], comp["descontos"]
@@ -230,6 +298,9 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
         fig_uf.update_layout(height=430, xaxis_title="Valor líquido", margin=dict(l=10, r=130, t=20, b=30))
         fig_uf.update_traces(textposition="outside", cliponaxis=False)
         st.plotly_chart(fig_uf, width="stretch")
+
+    if tipo_operacao == "VENDA":
+        _por_condicao(documentos)
 
     st.subheader("Top produtos")
     fig_produtos = px.bar(

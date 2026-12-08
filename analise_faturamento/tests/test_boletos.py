@@ -39,7 +39,7 @@ def test_parse_pagamento_e_cabecalho_do_pedido():
 
     cab = ler_cabecalho(_pedido(356433, condicao="035 - LINK PGTO 3X"))
     assert cab["numero"] == 356433 and cab["data"] == "2026-11-03"
-    assert cab["cnpj_cliente"] == CLIENTE_A  # o CNPJ da CR (linha com IE) não é confundido
+    assert cab["cnpj_cliente"] == CLIENTE_A  # o CNPJ da empresa (linha com IE) não é confundido
     assert (cab["valor_total"], cab["condicao_codigo"], cab["condicao_descricao"]) == (1500.0, "035", "LINK PGTO 3X")
 
 

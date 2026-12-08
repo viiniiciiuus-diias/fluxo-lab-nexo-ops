@@ -271,6 +271,6 @@ if st.button("Preparar o Excel da separação", key="sep_exportar"):
         st.session_state["sep_xlsx"] = exl.planilha_separacao(conn, hoje)
 if st.session_state.get("sep_xlsx"):
     st.download_button("⬇️ Baixar o Excel", st.session_state["sep_xlsx"], type="primary", key="sep_baixar_xlsx",
-                       file_name=f"Separacao de pedidos {datetime.now():%Y-%m-%d %H%M}.xlsx",
+                       file_name=f"Relatorio Separacao de pedidos {datetime.now():%d-%m-%Y}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 st.caption("Marcar como faturado, encerrar pedido e clientes fora do aviso ficam na página Faturar, aba Controle.")

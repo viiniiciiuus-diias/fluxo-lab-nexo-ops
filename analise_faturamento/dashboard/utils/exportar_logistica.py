@@ -166,7 +166,7 @@ def planilha(abas, titulo):
     ws.title = "Sobre"
     ws["A1"] = titulo
     ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = f"Gerado em {datetime.now():%d/%m/%Y %H:%M} (hora deste computador) pelo sistema CR."
+    ws["A2"] = f"Gerado em {datetime.now():%d/%m/%Y %H:%M} (hora deste computador) pelo sistema Nexo Ops."
     ws["A3"] = "Cópia de consulta: o que vale é o sistema. Nada aqui volta para o sistema."
     linha = 5
     usados = {"sobre"}

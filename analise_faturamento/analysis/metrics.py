@@ -1,7 +1,5 @@
 import pandas as pd
 
-print("METRICS CARREGADO")
-
 def faturamento_por_mes(df_notas):
     df_notas['data'] = pd.to_datetime(df_notas['data'])
     return df_notas.groupby(df_notas['data'].dt.to_period('M'))['valor_total'].sum()

@@ -1,7 +1,7 @@
 """Leitura do CABEÇALHO dos PDFs de pedido da pasta PEDIDOS (somente leitura).
 
 Guarda em `pedidos_pdf` o número, a data, o cliente (código, nome, CNPJ/CPF),
-o valor total e a condição de pagamento de cada `pedido_<n>[_vN].pdf`.
+o valor total, a condição de pagamento e (27/11) o vendedor de cada `pedido_<n>[_vN].pdf`.
 Só arquivos novos ou alterados (nome + tamanho + data) são abertos.
 
 Os padrões de texto são os mesmos do leitor de pedidos do frete_analytics
@@ -36,6 +36,7 @@ def ler_cabecalho(texto):
     doc = busca(r"^(?:CNPJ|CPF)\s*:\s*([\d./-]+)\s*$", re.M)
     pag = busca(r"Forma de Pagamento\s*:\s*(\d+)\s*-\s*(.+)")
     total = busca(r"Valor Total \+ IPI\s+([\d.,]+)")
+    vend = busca(r"Vendedor\s*:\s*\((\d*)\)\s*([^\n]*)")     # 27/11: "Vendedor: (000123) NOME" (mesmo padrão da consulta)
     return {
         "numero": int(m.group(1)),
         "data": f"{m.group(4)}-{m.group(3)}-{m.group(2)}",
@@ -45,6 +46,8 @@ def ler_cabecalho(texto):
         "valor_total": _num(total.group(1)) if total else None,
         "condicao_codigo": pag.group(1) if pag else None,
         "condicao_descricao": pag.group(2).strip() if pag else None,
+        "vendedor_codigo": (vend.group(1) or "") if vend else "",
+        "vendedor": " ".join(vend.group(2).split()) if vend else "",
     }
 
 
@@ -75,8 +78,10 @@ def atualizar_pedidos(conn, pasta, ler_texto=None):
     # páginas antes da correção de 13/11. É raro (1 pedido), não pesa.
     conhecidos = {
         r["arquivo"]: (r["tamanho"], r["modificado_ns"])
+        # 27/11: sem vendedor lido (NULL: lido antes da coluna existir) também é relido, uma vez
         for r in conn.execute("SELECT arquivo, tamanho, modificado_ns FROM pedidos_pdf "
-                              "WHERE NOT (valor_total IS NULL AND erro IS NULL)")
+                              "WHERE NOT (valor_total IS NULL AND erro IS NULL) "
+                              "AND NOT (vendedor IS NULL AND erro IS NULL)")
     }
     novos = erros = 0
     for entrada in sorted(entradas, key=lambda e: e.name):
@@ -99,8 +104,8 @@ def atualizar_pedidos(conn, pasta, ler_texto=None):
             """
             INSERT INTO pedidos_pdf (arquivo, tamanho, modificado_ns, numero, versao, data,
                 codigo_cliente, nome_cliente, cnpj_cliente, valor_total, condicao_codigo,
-                condicao_descricao, erro, lido_em)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                condicao_descricao, vendedor_codigo, vendedor, erro, lido_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(arquivo) DO UPDATE SET
                 tamanho=excluded.tamanho, modificado_ns=excluded.modificado_ns,
                 numero=excluded.numero, versao=excluded.versao, data=excluded.data,
@@ -108,12 +113,13 @@ def atualizar_pedidos(conn, pasta, ler_texto=None):
                 cnpj_cliente=excluded.cnpj_cliente, valor_total=excluded.valor_total,
                 condicao_codigo=excluded.condicao_codigo,
                 condicao_descricao=excluded.condicao_descricao,
+                vendedor_codigo=excluded.vendedor_codigo, vendedor=excluded.vendedor,
                 erro=excluded.erro, lido_em=excluded.lido_em
             """,
             (entrada.name, info.st_size, info.st_mtime_ns, dados["numero"], dados["versao"],
              dados.get("data"), dados.get("codigo_cliente"), dados.get("nome_cliente"),
              dados.get("cnpj_cliente"), dados.get("valor_total"), dados.get("condicao_codigo"),
-             dados.get("condicao_descricao"), erro, now_iso()),
+             dados.get("condicao_descricao"), dados.get("vendedor_codigo"), dados.get("vendedor"), erro, now_iso()),
         )
         if not erro:
             novos += 1

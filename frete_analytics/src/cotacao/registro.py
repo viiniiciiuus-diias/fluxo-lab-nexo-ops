@@ -155,7 +155,76 @@ def conectar(db_path=None):
             anulado_em TEXT,
             motivo_anulacao TEXT)""")
         conn.commit()
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'cotacoes_juntas'").fetchone():
+        # 01/12: juntar a cotação de um pedido à de outro (entregues juntos, frete dividido pelo valor das NFs)
+        if conn.execute("SELECT COUNT(*) FROM cotacoes").fetchone()[0]:
+            destino = config.PROJECT_ROOT / "data" / "backups" / f"cotacoes_antes_juntar_{datetime.now():%Y%m%d_%H%M%S}.db"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            copia = sqlite3.connect(destino)
+            conn.backup(copia)
+            copia.close()
+        conn.execute("""CREATE TABLE cotacoes_juntas (
+            id INTEGER PRIMARY KEY,
+            pedido INTEGER NOT NULL,
+            principal INTEGER NOT NULL,
+            motivo TEXT,
+            juntada_em TEXT NOT NULL,
+            juntada_por TEXT NOT NULL DEFAULT '',
+            desfeita_em TEXT)""")
+        conn.commit()
     return conn
+
+
+# ---------------------------------------------------------------- juntar cotações (01/12)
+# Pedido do usuário: "juntar duas cotações: a cotação fechada do pedido 406260 com o pedido 409984, serão entregues
+# juntos e o valor será proporcional à nota". O pedido juntado sai das listas de cotação (não espera resposta) e, na
+# planilha, o frete escolhido na cotação PRINCIPAL é dividido entre as NFs dos pedidos do grupo pelo valor de cada NF
+# (rateio.calcular_rateio: a soma fecha no frete). Nada é apagado: desfazer marca `desfeita_em`.
+def juntas(conn):
+    """{pedido juntado: pedido principal} das juntadas valendo."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'cotacoes_juntas'").fetchone():
+        return {}
+    return {int(r[0]): int(r[1]) for r in conn.execute(
+        "SELECT pedido, principal FROM cotacoes_juntas WHERE desfeita_em IS NULL")}
+
+
+def grupo_da_cotacao(conn, pedido):
+    """(principal, [pedidos do grupo, principal primeiro]) do pedido; sozinho = (pedido, [pedido])."""
+    j = juntas(conn)
+    principal = j.get(int(pedido), int(pedido))
+    return principal, [principal] + sorted(p for p, pr in j.items() if pr == principal)
+
+
+def juntar_cotacao(conn, principal, pedido, motivo="", por=""):
+    """Junta `pedido` à cotação de `principal` (entregues juntos). O pedido pode ter cotação própria ou não; se tiver,
+    ela deixa de esperar resposta (as propostas dela ficam guardadas, sem efeito)."""
+    principal, pedido = int(principal), int(pedido)
+    if principal == pedido:
+        raise ValueError("Escolha outro pedido: é o mesmo da cotação.")
+    c = cotacao(conn, principal)
+    if c is None:
+        raise ValueError(f"Pedido {principal} sem cotação registrada.")
+    if c["cancelada_em"]:
+        raise ValueError(f"A cotação do pedido {principal} está cancelada.")
+    j = juntas(conn)
+    if principal in j:
+        raise ValueError(f"O pedido {principal} já está junto à cotação do pedido {j[principal]}: junte o {pedido} "
+                         f"lá.")
+    if pedido in j:
+        raise ValueError(f"O pedido {pedido} já está junto à cotação do pedido {j[pedido]}.")
+    if any(pr == pedido for pr in j.values()):
+        raise ValueError(f"O pedido {pedido} já tem outros pedidos juntos à cotação dele.")
+    if ja_gravada(conn, pedido):
+        raise ValueError(f"O pedido {pedido} já foi para a planilha de fretes com o frete dele.")
+    conn.execute("INSERT INTO cotacoes_juntas (pedido, principal, motivo, juntada_em, juntada_por) VALUES (?,?,?,?,?)",
+                 (pedido, principal, (motivo or "").strip() or None, agora(), por or ""))
+    conn.commit()
+
+
+def desfazer_juntada(conn, pedido):
+    conn.execute("UPDATE cotacoes_juntas SET desfeita_em = ? WHERE pedido = ? AND desfeita_em IS NULL",
+                 (agora(), int(pedido)))
+    conn.commit()
 
 
 # ---------------------------------------------------------------- custos adicionais (24/11)
@@ -518,10 +587,12 @@ def sem_resposta(conn, horas=HORAS_SEM_RESPOSTA, agora_=None):
     limite = (agora_ - timedelta(hours=horas)).isoformat(timespec="seconds")
     cancelada = "AND c.cancelada_em IS NULL" if "cancelada_em" in _colunas(conn, "cotacoes") else ""
     excluida = "AND p.excluida_em IS NULL" if "excluida_em" in _colunas(conn, "propostas") else ""
+    juntada = ("AND c.pedido NOT IN (SELECT pedido FROM cotacoes_juntas WHERE desfeita_em IS NULL)"   # 01/12
+               if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'cotacoes_juntas'").fetchone() else "")
     linhas = [dict(r) for r in conn.execute(f"""
         SELECT p.transportadora, c.pedido, c.cidade, c.uf, c.volumes, c.peso_kg, p.atualizada_em AS desde
         FROM propostas p JOIN cotacoes c ON c.pedido = p.pedido
-        WHERE p.situacao = ? AND c.escolhida IS NULL AND p.atualizada_em <= ? {cancelada} {excluida}
+        WHERE p.situacao = ? AND c.escolhida IS NULL AND p.atualizada_em <= ? {cancelada} {excluida} {juntada}
         ORDER BY p.atualizada_em, c.pedido""", (AGUARDANDO, limite))]
     for r in linhas:
         r["horas"] = round((agora_ - datetime.fromisoformat(r["desde"])).total_seconds() / 3600, 1)

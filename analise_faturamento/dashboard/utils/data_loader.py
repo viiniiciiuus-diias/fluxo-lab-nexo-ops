@@ -86,21 +86,50 @@ def carregar_excel_legado():
     )
 
 
+# 03/12 (velocidade): a chave era a data do ARQUIVO do banco. Quase tudo grava nele (importação de 5 em 5 min, mesmo sem
+# nota nova; fila, separação, robô, observações...), e cada gravação fazia o próximo clique reler o banco inteiro (~8 s,
+# medido na página principal). Agora a chave é uma assinatura só das tabelas que carregar_dados lê (quantidade, último id,
+# totais, canceladas, devoluções): 13 ms. Correção feita direto numa nota antiga (sem mudar total nem quantidade) aparece
+# em até CACHE_MAX_S (o cache também expira).
+SQL_ASSINATURA = """SELECT
+    (SELECT COUNT(*) || '/' || IFNULL(MAX(id), 0) || '/' || TOTAL(valor_total) || '/' || TOTAL(status = 'CANCELADA')
+            || '/' || IFNULL(MAX(imported_at), '') FROM notas),
+    (SELECT COUNT(*) || '/' || IFNULL(MAX(id), 0) || '/' || TOTAL(valor_liquido) FROM itens),
+    (SELECT COUNT(*) || '/' || IFNULL(MAX(id), 0) FROM impostos),
+    (SELECT COUNT(*) || '/' || IFNULL(MAX(updated_at), '') FROM clientes)"""
+SQL_DEVOLUCOES = "SELECT COUNT(*) || '/' || TOTAL(desfeita_em IS NULL) FROM devolucoes_sem_xml"
+SQL_TROCAS = "SELECT COUNT(*) || '/' || TOTAL(desfeito_em IS NULL) FROM notas_troca"     # 04/12: notas de devolução/troca
+CACHE_MAX_S = 30 * 60
+
+
 def _versao_do_banco():
-    """Muda sempre que o banco muda (o arquivo e o -wal, se houver): chave do cache abaixo."""
+    """Assinatura do que as páginas leem (chave do cache abaixo). Sem conseguir ler: a data do arquivo, como antes."""
+    import sqlite3
+    from contextlib import closing
+
     from .paths import DB_PATH
 
-    partes = []
-    for caminho in (Path(DB_PATH), Path(str(DB_PATH) + "-wal")):
-        try:
-            s = caminho.stat()
-            partes.append((s.st_mtime_ns, s.st_size))
-        except OSError:
-            partes.append(None)
-    return tuple(partes)
+    try:
+        with closing(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=10)) as conn:
+            partes = tuple(conn.execute(SQL_ASSINATURA).fetchone())
+            for sql in (SQL_DEVOLUCOES, SQL_TROCAS):
+                try:
+                    partes += tuple(conn.execute(sql).fetchone())
+                except sqlite3.OperationalError:      # banco antigo, sem a tabela
+                    partes += (None,)
+            return partes
+    except sqlite3.Error:
+        partes = []
+        for caminho in (Path(DB_PATH), Path(str(DB_PATH) + "-wal")):
+            try:
+                s = caminho.stat()
+                partes.append((s.st_mtime_ns, s.st_size))
+            except OSError:
+                partes.append(None)
+        return tuple(partes)
 
 
-@st.cache_data(max_entries=2, show_spinner=False)
+@st.cache_data(max_entries=2, show_spinner=False, ttl=CACHE_MAX_S)
 def _carregar_dados(versao):
     init_db()
     notas, itens, impostos, clientes = carregar_dataframes()

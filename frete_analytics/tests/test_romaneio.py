@@ -230,8 +230,11 @@ def test_correios_com_rastreio(tmp_path):
 
 
 
-def test_canhoto_assinado(tmp_path):
+def test_canhoto_assinado(tmp_path, monkeypatch):
     cot = romaneio.conectar(tmp_path / "cot.db")
+    def _fora():
+        raise OSError("banco do faturamento fora do ar")
+    monkeypatch.setattr(romaneio.atualizador, "conectar_faturamento", _fora)     # 02/12: sem pedido nem NF -> NOSSO CARRO
     pasta = tmp_path / "CANHOTOS ASSINADOS"
     pasta.mkdir()
     jpg = b"\xff\xd8\xff\xe0" + b"0" * 100
@@ -242,7 +245,8 @@ def test_canhoto_assinado(tmp_path):
     a = romaneio.salvar_canhoto(cot, 281400, jpg, "maria", romaneio_id=3, pasta=pasta)
     b = romaneio.salvar_canhoto(cot, 281400, b"%PDF-1.7 x", "maria", pasta=pasta)
     c = romaneio.salvar_canhoto(cot, 281400, jpg, "maria", pasta=pasta)
-    assert (a.name, b.name, c.name) == ("CANHOTO 000281400.jpg", "CANHOTO 000281400_v2.pdf", "CANHOTO 000281400_v3.jpg")
+    assert (a.name, b.name, c.name) == ("NF 281400 - NOSSO CARRO.jpg", "NF 281400 - NOSSO CARRO_v2.pdf",
+                                        "NF 281400 - NOSSO CARRO_v3.jpg")     # 02/12: nome novo
     assert a.read_bytes() == jpg                                                     # nada sobrescrito
     assert romaneio.canhotos(cot, pasta) == {281400: str(c)}
 
@@ -334,6 +338,11 @@ def test_incluir_notas_em_romaneio_ja_gerado(tmp_path):
 
     with pytest.raises(ValueError, match="já em romaneio"):                # NF repetida
         romaneio.incluir_notas(cot, fat, rid, nova, modelo=modelo)
+    # 01/12 (usuário): nº da ordem de coleta / cotação também ao incluir (o novo passa a valer)
+    v3 = romaneio.incluir_notas(cot, fat, rid, livres.loc[[1000]].reset_index(), "logistica", modelo=modelo,
+                                codigo=" ARU 777 ")
+    assert "TRANSPORTADORA:  TEX - ARU 777" in _textos(v3)
+    assert cot.execute("SELECT codigo FROM romaneios WHERE id = ?", (rid,)).fetchone()[0] == "ARU 777"
     romaneio.registrar_saida(cot, rid, datetime(2026, 11, 6, 15, 0), "logistica")
     with pytest.raises(ValueError, match="já saiu"):                       # depois da saída, não
         romaneio.incluir_notas(cot, fat, rid, livres.loc[[1000]].reset_index(), modelo=modelo)
@@ -466,8 +475,12 @@ def test_transferencia_entra_no_nosso_carro(tmp_path):
     cot = romaneio.conectar(tmp_path / "cot.db")
     livres = romaneio.notas_disponiveis(fat, cot, date(2026, 11, 1), date(2026, 11, 30)).set_index("NF")
     assert livres.loc[1050, "TRANSPORTADORA"] == romaneio.NOSSO_CARRO        # transferência entra
-    assert 1051 not in livres.index                                         # bonificação continua fora
-    assert romaneio.nfs_de_transferencia(fat) == {1050}
+    # 01/12 (usuário: NF 281543): bonificação também entra; sem transportadora no XML, no nosso carro
+    assert livres.loc[1051, "TRANSPORTADORA"] == romaneio.NOSSO_CARRO
+    assert romaneio.nfs_de_transferencia(fat) == {1050} and romaneio.nfs_de_bonificacao(fat) == {1051}
+    fat.executescript("""CREATE TABLE devolucoes_sem_xml (nf_venda INTEGER, desfeita_em TEXT);
+                         INSERT INTO devolucoes_sem_xml VALUES (1051, NULL);""")
+    assert romaneio.nfs_de_bonificacao(fat) == set()                       # venda devolvida (recusa) fica fora
 
 
 def test_nosso_carro_sai_veiculo_no_lugar_da_placa(tmp_path):
@@ -562,3 +575,106 @@ def test_canhoto_colado_na_pasta_com_nome_livre(tmp_path):
     os.utime(novo, (time.time() + 60, time.time() + 60))
     achados = romaneio.canhotos_na_pasta(tmp_path, segundos=0)
     assert set(achados) == {281476} and achados[281476].endswith("NF 281476.pdf")
+
+
+def test_pendentes_transportadora_sai_na_saida_nosso_carro_no_retorno(tmp_path):
+    """30/11 (usuário): na lista ficam só os pendentes."""
+    from datetime import datetime
+    fat = _banco_faturamento(tmp_path / "fat.db")
+    cot = romaneio.conectar(tmp_path / "cot.db")
+    livres = romaneio.notas_disponiveis(fat, cot, date(2026, 11, 1), date(2026, 11, 30))
+    tex = romaneio.registrar(cot, "TEX", "", date(2026, 11, 12), "a.docx", "teste", livres[livres["NF"] == 1001])
+    carro = romaneio.registrar(cot, "NOSSO CARRO", "", date(2026, 11, 12), "b.docx", "teste",
+                               livres[livres["NF"] == 1002])
+    ids = lambda s: set(romaneio.romaneios_para_saida(cot, situacao=s)["id"])  # noqa: E731
+    assert ids("pendentes") == {tex, carro} and ids("concluidos") == set()
+    romaneio.registrar_saida(cot, tex, datetime(2026, 11, 12, 15, 0), "maria")
+    romaneio.registrar_saida(cot, carro, datetime(2026, 11, 12, 8, 0), "maria")
+    assert ids("pendentes") == {carro} and ids("concluidos") == {tex}       # carro na rua continua pendente
+    romaneio.registrar_retorno(cot, carro, datetime(2026, 11, 12, 17, 0), "maria")
+    assert ids("pendentes") == set() and ids("concluidos") == {tex, carro}
+    romaneio.desfazer_retorno(cot, carro, "maria")
+    assert ids("pendentes") == {carro}
+    assert ids("todos") == {tex, carro}
+
+
+def test_tirar_nota_do_romaneio_e_trocar_transporte(tmp_path):
+    """01/12 (usuário): tirar NF do romaneio sem "não entregue" (fica disponível) e mandar NF da Kronos no nosso carro."""
+    from datetime import datetime
+    modelo = romaneio.preparar_modelo(_modelo(tmp_path / "real.docx"), tmp_path / "modelo.docx")
+    fat = _banco_faturamento(tmp_path / "fat.db")
+    cot = romaneio.conectar(tmp_path / "cot.db")
+    periodo = (date(2026, 11, 1), date(2026, 11, 30))
+    livres = romaneio.notas_disponiveis(fat, cot, *periodo).set_index("NF")
+    duas = livres.loc[[1001, 1005]].reset_index()
+    arquivo = romaneio.nome_arquivo(tmp_path / "ROMANEIO", "TEX", date(2026, 11, 6))
+    romaneio.gerar_docx(modelo, arquivo, "TEX", "ARU 9", date(2026, 11, 6), duas)
+    rid = romaneio.registrar(cot, "TEX", "ARU 9", date(2026, 11, 6), arquivo, "teste", duas, "gestor")
+    assert not {1001, 1005} & set(romaneio.notas_disponiveis(fat, cot, *periodo)["NF"])
+
+    novo = romaneio.tirar_do_romaneio(cot, fat, rid, [1005], "logistica", "não coube no caminhão", modelo=modelo)
+    assert novo.name.endswith("_v2.docx") and arquivo.exists()            # versão nova, a anterior fica
+    t = _textos(novo)
+    assert any(x.endswith("NF: 000001001") for x in t) and not any(x.endswith("NF: 000001005") for x in t)
+    assert set(romaneio.notas_do_romaneio(cot, rid)["nf"]) == {1001}
+    assert 1005 in set(romaneio.notas_disponiveis(fat, cot, *periodo)["NF"])  # disponível de novo
+    ret = romaneio.notas_retiradas(cot, rid)
+    assert list(ret["nf"]) == [1005] and ret.loc[0, "motivo"] == "não coube no caminhão"
+    v = cot.execute("SELECT nfs_incluidas FROM romaneio_versoes WHERE romaneio_id = ?", (rid,)).fetchone()[0]
+    assert v == "retiradas: 1005"
+    with pytest.raises(ValueError, match="fora do romaneio"):
+        romaneio.tirar_do_romaneio(cot, fat, rid, [1005], modelo=modelo)
+
+    # NF marcada "não entregue" por engano também pode sair (deixa de contar como não entregue)
+    romaneio.marcar_nao_entregue(cot, rid, [1001], "ia no nosso carro")
+    assert romaneio.tirar_do_romaneio(cot, fat, rid, [1001], "logistica", modelo=modelo) is None  # nada sobrou
+    assert romaneio.notas_do_romaneio(cot, rid).empty
+    assert romaneio.notas_retiradas(cot, rid).iloc[0]["nf"] == 1001
+
+    # trocar o transporte: a NF da TEX passa para o nosso carro e volta
+    original = romaneio.notas_disponiveis(fat, cot, *periodo).set_index("NF").loc[1001, "TRANSPORTADORA"]
+    romaneio.trocar_transporte(cot, [1001], "nosso carro", "logistica")
+    assert romaneio.notas_disponiveis(fat, cot, *periodo).set_index("NF").loc[1001, "TRANSPORTADORA"] == "NOSSO CARRO"
+    romaneio.trocar_transporte(cot, [1001], "CORREIOS", "logistica")
+    assert romaneio.notas_disponiveis(fat, cot, *periodo).set_index("NF").loc[1001, "TRANSPORTADORA"] == "CORREIOS"
+    romaneio.desfazer_troca_de_transporte(cot, 1001)
+    assert romaneio.notas_disponiveis(fat, cot, *periodo).set_index("NF").loc[1001, "TRANSPORTADORA"] == original
+
+    # depois da saída, não tira (para a carga que voltou existe o "não entregue")
+    rid2 = romaneio.registrar(cot, "TEX", "", date(2026, 11, 7), arquivo, "teste", livres.loc[[1005]].reset_index())
+    romaneio.registrar_saida(cot, rid2, datetime(2026, 11, 7, 9, 0), "logistica")
+    with pytest.raises(ValueError, match="já saiu"):
+        romaneio.tirar_do_romaneio(cot, fat, rid2, [1005], modelo=modelo)
+
+
+def test_nome_do_canhoto_pelo_transporte_e_funcionario(tmp_path, monkeypatch):
+    """02/12 (usuário): "NF 281455 - NOSSO CARRO", "NF 281455 - FUNCIONARIO" ou o nome do transporte."""
+    import sqlite3
+    from contextlib import closing
+    assert romaneio.nome_canhoto(281455, "nosso carro") == "NF 281455 - NOSSO CARRO"
+    assert romaneio.transporte_curto("TTEX TRANSPORTES E LOGISTICA LTDA") == "TEX"
+    assert romaneio.transporte_curto("J.C. LIMA & CIA LTDA") == "GAIVOTA"
+    assert romaneio.transporte_curto("") == "NOSSO CARRO"
+    fat_db = tmp_path / "fat.db"
+    f = sqlite3.connect(fat_db)
+    f.executescript("""
+        CREATE TABLE fila_pedidos (id INTEGER PRIMARY KEY, numero INTEGER, tipo_envio TEXT);
+        CREATE TABLE separacao_mensagens (id INTEGER PRIMARY KEY, numero INTEGER, envio TEXT, desfeito_em TEXT);
+        CREATE TABLE v_frete_nf (numero INTEGER, transportadora TEXT);
+        INSERT INTO fila_pedidos (numero, tipo_envio) VALUES (900, 'FUNCIONARIO'), (902, 'B2B');
+        INSERT INTO separacao_mensagens (numero, envio) VALUES (902, 'RETIRADA');
+        INSERT INTO v_frete_nf VALUES (281500, NULL), (281501, 'KRONOS TRANSPORTES E LOGISTICA LTDA'), (281502, NULL);
+    """)
+    f.commit()
+    f.close()
+    monkeypatch.setattr(romaneio.atualizador, "conectar_faturamento", lambda: closing(sqlite3.connect(fat_db)))
+    monkeypatch.setattr(romaneio.atualizador, "pedido_da_nf",
+                        lambda cf, cc, nf: ({281500: 900, 281502: 902}.get(int(nf)), "teste"))
+    cot = romaneio.conectar(tmp_path / "cot.db")
+    assert romaneio.sufixo_canhoto(cot, 281500) == "FUNCIONARIO"
+    assert romaneio.sufixo_canhoto(cot, 281501) == "KRONOS"
+    assert romaneio.sufixo_canhoto(cot, 281502) == "RETIRADA"
+    pasta = tmp_path / "CANHOTOS"
+    pasta.mkdir()
+    a = romaneio.salvar_canhoto(cot, 281500, b"%PDF x", "maria", pasta=pasta)
+    assert a.name == "NF 281500 - FUNCIONARIO.pdf" and romaneio.nf_do_arquivo(a.name) == 281500

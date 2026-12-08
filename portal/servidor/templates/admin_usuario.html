@@ -16,7 +16,7 @@
     <p class="nota">Para dar a uma pessoa algo que o perfil dela não tem, sem mudar o perfil de todo mundo.</p>
     <div class="permissoes">
     {% for x in todas %}
-      <label class="linha {{ 'herdada' if x in do_perfil }}"><input type="checkbox" name="extra" value="{{ x }}" {{ 'checked' if x in extras }} {{ 'disabled' if x in do_perfil }}> {{ ROTULOS[x] }}{% if x in do_perfil %} <small>(já vem do perfil)</small>{% endif %}</label>
+      <label class="linha {{ 'herdada' if x in do_perfil }}{{ ' aba' if '#' in x }}"><input type="checkbox" name="extra" value="{{ x }}" {{ 'checked' if x in extras }} {{ 'disabled' if x in do_perfil }}> {{ ROTULOS[x] }}{% if x in do_perfil %} <small>(já vem do perfil)</small>{% endif %}</label>
     {% endfor %}
     </div>
     <button type="submit">Salvar</button>

@@ -10,7 +10,7 @@
   <label>Descrição <input name="descricao" value="{{ p.descricao }}" maxlength="120" {{ 'disabled' if travado }}></label>
   <div class="permissoes">
   {% for x in todas %}
-    <label class="linha"><input type="checkbox" name="permissao" value="{{ x }}" {{ 'checked' if x in tem }} {{ 'disabled' if travado }}> {{ ROTULOS[x] }}</label>
+    <label class="linha{{ ' aba' if '#' in x }}"><input type="checkbox" name="permissao" value="{{ x }}" {{ 'checked' if x in tem }} {{ 'disabled' if travado }}> {{ ROTULOS[x] }}</label>
   {% endfor %}
   </div>
   {% if not travado %}<button type="submit">Salvar</button>{% endif %}

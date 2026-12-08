@@ -14,6 +14,26 @@ ORDEM_SITUACAO = {
     "fora da tabela": 4, "não atende este estado": 5,
 }
 
+# 03/12 (usuário): "apenas no cliente EXEMPLAR, as cotações apareçam apenas a transportadora Mistral".
+# Parte do nome do cliente (sem acento, maiúsculas) -> única transportadora da cotação.
+TRANSPORTADORA_DO_CLIENTE = {"EXEMPLAR": "MISTRAL"}
+
+
+def transportadora_fixa(nome_cliente):
+    """Transportadora única do cliente (ex.: EXEMPLAR -> MISTRAL) ou None."""
+    nome = normalizar(nome_cliente or "")
+    for parte, transp in TRANSPORTADORA_DO_CLIENTE.items():
+        if parte in nome:
+            return transp
+    return None
+
+
+def so_a_transportadora(tabela, transportadora):
+    """Deixa na tabela de sugestões só a transportadora fixa do cliente."""
+    if tabela is None or tabela.empty or not transportadora:
+        return tabela
+    return tabela[tabela["Transportadora"].map(normalizar) == normalizar(transportadora)].reset_index(drop=True)
+
 
 def montar(cobertura_uf, resumo_historico, ativas=None, colunas_tabela=None):
     """

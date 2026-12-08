@@ -64,6 +64,7 @@ NOMES_OPERACAO = {
     "TRANSFERENCIA": "Transferências",
     "DEVOLUCAO": "Devoluções",
     "VENDA DEVOLVIDA": "Vendas devolvidas (recusa)",
+    "TROCA": "Devolução/Troca (não soma)",
     "CANCELADA": "Canceladas",
     "OUTROS": "Outros",
 }
@@ -201,7 +202,7 @@ def notas_de_venda(notas, itens):
     return notas[notas["numero"].isin(numeros)].drop_duplicates("numero")
 
 
-def composicao_faturamento(notas_venda, itens, impostos=None):
+def composicao_faturamento(notas_venda, itens, impostos=None, notas=None):
     """Caminho do valor bruto até o faturamento e a receita sem impostos.
 
     Definição do usuário (09/11, revisando a de 05/11): **faturamento = valor
@@ -210,6 +211,8 @@ def composicao_faturamento(notas_venda, itens, impostos=None):
     (conferido no CNAB em 06/11). É o mesmo número na página principal, na
     página Vendas e nos relatórios.
     `itens`/`impostos` podem conter outras notas: só os das `notas_venda` contam.
+    04/12: notas de DEVOLUÇÃO/TROCA (itens "TROCA", utils/trocas.py) não somam; com `notas` (as do período) a composição
+    mostra a linha informativa com o valor delas (vNF), para quem lê o relatório entender a diferença.
     """
     numeros = set(notas_venda["numero"])
     i = itens[itens["numero"].isin(numeros)]
@@ -253,6 +256,19 @@ def composicao_faturamento(notas_venda, itens, impostos=None):
         ("Informativo: (+) itens bonificados dentro das notas de venda (não cobrados)", bonificados),
         ("Informativo: (=) valor total das NF-e de venda (vNF)", valor_nfe),
     ]
+    # 04/12: notas de devolução/troca do período (não somam no faturamento)
+    nfs_troca = sorted(set(pd.to_numeric(itens.loc[itens["tipo_operacao"] == "TROCA", "numero"], errors="coerce")
+                           .dropna().astype(int)))
+    valor_troca = 0.0
+    if nfs_troca:
+        if notas is not None and not notas.empty:
+            nn = pd.to_numeric(notas["numero"], errors="coerce")
+            valor_troca = float(_num(notas.loc[nn.isin(nfs_troca), "valor_total"]).sum())
+        else:
+            valor_troca = float(_num(itens.loc[itens["tipo_operacao"] == "TROCA", "valor_liquido"]).sum())
+        linhas.append((f"Informativo: devolução/troca, não soma (NF {', '.join(map(str, nfs_troca))})", valor_troca))
+    resultado["troca"] = valor_troca
+    resultado["troca_nfs"] = nfs_troca
     resultado["linhas"] = linhas
     resultado["grafico"] = grafico
     return resultado
@@ -278,7 +294,13 @@ def faturamento_do_periodo(notas, itens, inicio, fim, ufs=None, clientes=None):
     )
 
 
-def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None):
+def _cond_sem_codigo(cond):
+    """Condição sem o código do Protheus ("040 - 30 +40 DDL" -> "30 +40 DDL"; 03/12, usuário)."""
+    from .vendas_condicao import sem_codigo
+    return sem_codigo(cond) if cond else cond
+
+
+def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None, condicoes_nf=None, codigos_sem_boleto=()):
     notas = _normalizar_notas(notas)
     itens = _normalizar_itens(itens)
 
@@ -316,7 +338,7 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None):
     # Faturamento = valor COBRADO (vNF - itens bonificados da nota), igual aos
     # boletos e à página principal (definição do usuário, 09/11).
     vendas_n = notas_de_venda(n, i)
-    comp = composicao_faturamento(vendas_n, i)
+    comp = composicao_faturamento(vendas_n, i, notas=n)
     cobrado = valor_cobrado_por_nota(vendas_n, i)
     docs["valor_cobrado"] = docs["numero"].map(cobrado).fillna(docs["valor_nf"])
     fat = docs["valor_cobrado"].sum()
@@ -444,6 +466,11 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None):
         "valor_liquido": "Valor líquido (itens de venda)", "frete": "Frete NF",
         "valor_nf": "Valor da NF", "valor_cobrado": "Valor cobrado",
     })
+    # 03/12 (usuário): condição de pagamento (do PDF do pedido ligado à NF), logo depois do cliente
+    if condicoes_nf is not None:
+        detalhe.insert(detalhe.columns.get_loc("Cliente") + 1, "Condição de pagamento",
+                       [_cond_sem_codigo(condicoes_nf.get(int(n), "pedido não encontrado")) or "não lida"
+                        for n in detalhe["Nota"]])
 
     # --- destaques automáticos ---
     d = rel.destaques
@@ -451,6 +478,10 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None):
         f"Faturamento de {moeda(fat)} (valor cobrado) em {qtd_notas} notas, "
         f"para {qtd_clientes} clientes (ticket médio de {moeda(ticket)})."
     )
+    if comp.get("troca"):       # 04/12 (usuário): deixar claro para quem lê que a nota de troca não soma
+        rel.avisos.append(f"Devolução/Troca: {moeda(comp['troca'])} em nota(s) refeita(s) depois de uma devolução "
+                          f"(NF {', '.join(map(str, comp['troca_nfs']))}) NÃO somam no faturamento (a primeira nota já foi "
+                          "faturada).")
     if var is not None:
         sentido = "acima" if var >= 0 else "abaixo"
         d.append(
@@ -484,27 +515,38 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None):
     f_moeda = {"Faturamento": "moeda", "Ticket médio": "moeda", "% do total": "pct",
                "Notas": "int", "Clientes": "int"}
     composicao = pd.DataFrame(comp["linhas"], columns=["Etapa", "Valor"])
+    # 03/12 (usuário): vendas por condição de pagamento (do PDF do pedido ligado à NF) e por forma de pagamento
+    forma_df = cond_df = None
+    if condicoes_nf is not None:
+        from . import vendas_condicao
+        forma_df, cond_df = vendas_condicao.tabelas(
+            docs.rename(columns={"valor_cobrado": "valor"}), condicoes_nf, codigos_sem_boleto)
     rel.tabelas = [
         Tabela("Composição", composicao, {"Valor": "moeda"}, pdf_linhas=None),
         Tabela("Por operação", ops, {"Valor líquido": "moeda", "Notas": "int"}, pdf_linhas=None),
         Tabela("Evolução mensal", mensal,
                {**f_moeda, "Var. %": "pct"},
                grafico=("coluna", "Mês", "Faturamento"), pdf_linhas=None),
+        Tabela("Por forma de pagamento", forma_df, f_moeda,
+               grafico=("rosca", "Forma de pagamento", "Faturamento"), pdf_linhas=None)
+        if forma_df is not None else None,
+        Tabela("Por condição de pagamento", cond_df, f_moeda, pdf_linhas=15) if cond_df is not None else None,
         Tabela("Top clientes", clientes_df, f_moeda,
                grafico=("barra", "Cliente", "Faturamento"), pdf_linhas=15),
         Tabela("Por UF", uf_df, f_moeda,
-               grafico=("barra", "UF", "Faturamento"), pdf_linhas=15, pdf_grafico=False),
+               grafico=("barra", "UF", "Faturamento"), pdf_linhas=15),
         Tabela("Top cidades", cid_df, f_moeda, pdf_linhas=10),
+        Tabela("CFOP", cfop_df, f_moeda, pdf_linhas=10),
         Tabela("Top produtos", prod_df,
                {**f_moeda, "Quantidade": "num"},
                grafico=("barra", "Produto", "Faturamento"), pdf_linhas=15, pdf_grafico=False),
-        Tabela("CFOP", cfop_df, f_moeda, pdf_linhas=10),
         Tabela("Notas", detalhe,
                {"Data": "data", "Quantidade": "num", "Valor bruto": "moeda",
                 "Desconto": "moeda", "Valor líquido (itens de venda)": "moeda",
                 "Frete NF": "moeda", "Valor da NF": "moeda", "Valor cobrado": "moeda", "Produtos": "int"},
                pdf_linhas=None, detalhe=True),
     ]
+    rel.tabelas = [t for t in rel.tabelas if t is not None]
     from . import analise_relatorio
     rel.analises = analise_relatorio.vendas(rel)
     return rel
@@ -803,23 +845,29 @@ OPCAO_DESTAQUES = "Destaques automáticos"
 
 # nomes das tabelas de cada relatório, na ordem em que aparecem
 TABELAS_DISPONIVEIS = {
-    "Vendas": ["Por operação", "Evolução mensal", "Top clientes", "Por UF",
-               "Top cidades", "Top produtos", "CFOP", "Notas"],
+    "Vendas": ["Por operação", "Evolução mensal", "Por forma de pagamento", "Por condição de pagamento", "Top clientes",
+               "Por UF", "Top cidades", "Top produtos", "CFOP", "Notas"],
     "Fretes": ["Por transportadora", "Evolução mensal", "Por região", "Por UF",
                "Top clientes", "Top cidades", "Detalhe"],
     # 26/11: relatório de logística (utils/relatorio_logistica.py)
+    # 27/11: relatório de vendedores (utils/vendedores.py)
+    "Vendedores": ["Por vendedor", "Por vendedor e mês", "Clientes por vendedor", "Carteira parada", "Notas"],
     "Logística": ["Por dia", "Por conferente", "Por transporte", "Romaneios por transportadora", "Saídas por dia",
                   "Nosso carro por motorista", "Nosso carro por veículo", "Canhotos do nosso carro",
                   "Fretes por transportadora", "Pedidos parados", "Pedidos", "Entregas"],
 }
 # tabelas que são listagem nota a nota (só vão para o Excel)
 TABELAS_DETALHE = {"Notas", "Detalhe", "Pedidos", "Entregas"}
+# Abas que vão logo depois do Resumo no Excel, nesta ordem (as outras seguem na ordem de sempre). Cada relatório
+# pode acrescentar as suas (o Financeiro registra as dele em relatorio_financeiro.registrar).
+ABAS_LOGO_APOS_RESUMO = ["Notas"]
 
 # conteúdo do relatório resumido
 RESUMIDO_TABELAS = {
-    "Vendas": ["Evolução mensal", "Top clientes"],
+    "Vendas": ["Evolução mensal", "Por forma de pagamento", "Top clientes"],
     "Fretes": ["Por transportadora", "Evolução mensal"],
     "Logística": ["Por dia", "Por conferente", "Nosso carro por motorista", "Fretes por transportadora"],
+    "Vendedores": ["Por vendedor", "Carteira parada"],
 }
 RESUMIDO_TOP_N = 5
 
@@ -956,6 +1004,46 @@ def _escrever_tabela(ws, tabela):
     ws.row_dimensions[1].height = 22
 
 
+# Formato do eixo dos gráficos do Excel: sem centavos e abreviado (o código usa "," de milhar e "." decimal do Excel em inglês;
+# a vírgula no fim divide por mil). 03/12, usuário: "R$ 30.000 R$ 35.000" encostavam uns nos outros.
+FORMATO_EIXO_MOEDA = '[>=1000000]"R$ "0.0,," mi";[>=1000]"R$ "0," mil";"R$ "0'
+FORMATO_EIXO_NUM = '[>=1000000]0.0,," mi";[>=1000]0," mil";0'
+
+
+def _passo_redondo(maximo, divisoes=4):
+    """Intervalo "redondo" (1, 2, 2,5 ou 5 x 10^k) para o eixo ter umas 4-5 marcas. None se não der para calcular."""
+    try:
+        m = float(maximo)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(m) or m <= 0:
+        return None
+    bruto = m / divisoes
+    base = 10 ** np.floor(np.log10(bruto))
+    for f in (1, 2, 2.5, 5, 10):
+        if f * base >= bruto:
+            return float(f * base)
+    return float(10 * base)
+
+
+def titulo_grafico(tabela, n):
+    """Título que diz o que o gráfico mostra (03/12, usuário: "Top 10 clientes", não "Faturamento por Cliente").
+    "Top clientes" com 10 barras -> "Top 10 clientes"; tabela cortada no gráfico -> "Top 10 por UF"; métrica que não
+    é faturamento vai entre parênteses ("Top 10 clientes (frete)")."""
+    nome = tabela.nome
+    total = len(tabela.df)
+    tipo, _, col_val = tabela.grafico
+    if nome.lower().startswith("top "):
+        titulo = f"Top {n} {nome[4:]}"
+    elif tipo != "coluna" and total > n:
+        titulo = f"Top {n} {nome[0].lower() + nome[1:]}" if nome.lower().startswith("por ") else f"{nome} (top {n})"
+    else:
+        titulo = nome
+    if col_val and col_val.lower() not in ("faturamento", "valor") and col_val.lower() not in titulo.lower():
+        titulo += f" ({col_val.lower()})"
+    return titulo
+
+
 def _adicionar_grafico(ws, tabela):
     from openpyxl.chart import BarChart, Reference
 
@@ -963,15 +1051,19 @@ def _adicionar_grafico(ws, tabela):
     cols = list(tabela.df.columns)
     if col_cat not in cols or col_val not in cols or tabela.df.empty:
         return
-    n = min(len(tabela.df), 12 if tipo == "coluna" else 10) if tipo == "barra" else len(tabela.df)
+    n = min(len(tabela.df), 10) if tipo != "coluna" else len(tabela.df)
     if tipo == "coluna":
         n = min(len(tabela.df), 36)
     c_cat, c_val = cols.index(col_cat) + 1, cols.index(col_val) + 1
 
     ch = BarChart()
-    ch.type = "bar" if tipo == "barra" else "col"
+    ch.type = "col" if tipo == "coluna" else "bar"     # rosca (só no PDF) vira barra no Excel
     ch.style = 10
-    ch.title = f"{col_val} por {col_cat}".replace("Faturamento por Mês", "Faturamento mensal")
+    ch.title = titulo_grafico(tabela, n)
+    try:
+        ch.title.overlay = False             # título acima do gráfico, não por cima das barras
+    except AttributeError:
+        pass
     ch.legend = None
     ch.add_data(Reference(ws, min_col=c_val, min_row=1, max_row=n + 1), titles_from_data=True)
     try:                                   # 26/11: barras no azul-marinho e ciano do portal (antes, azul do estilo do Excel)
@@ -982,9 +1074,16 @@ def _adicionar_grafico(ws, tabela):
     ch.set_categories(Reference(ws, min_col=c_cat, min_row=2, max_row=n + 1))
     ch.x_axis.delete = False
     ch.y_axis.delete = False
-    if tipo == "barra":
+    if tipo != "coluna":
         ch.x_axis.scaling.orientation = "maxMin"
-    ch.height, ch.width = 9, 20
+        ch.y_axis.crosses = "max"           # números do eixo embaixo, longe do título (com maxMin iam para cima)
+    # 03/12 (usuário): eixo sem casas decimais e curto ("R$ 35 mil"), para os números não encostarem uns nos outros
+    ch.y_axis.number_format = FORMATO_EIXO_MOEDA if tabela.fmt.get(col_val) == "moeda" else FORMATO_EIXO_NUM
+    passo = _passo_redondo(pd.to_numeric(tabela.df[col_val].head(n), errors="coerce").max())
+    if passo:                               # no máximo ~5 números no eixo, com espaço entre eles
+        ch.y_axis.majorUnit = passo
+        ch.y_axis.scaling.min = 0
+    ch.height, ch.width = 9, 24
     ws.add_chart(ch, f"{chr(ord('A') + min(len(cols), 20) + 1)}2")
 
 
@@ -1054,17 +1153,19 @@ def gerar_excel(relatorios, titulo, periodo_txt, filtros_txt=None):
     ws.column_dimensions["C"].width = 42
     ws.sheet_view.showGridLines = False
 
-    for rel in relatorios:
-        if rel.vazio:
+    # 03/12 (usuário): a aba das notas ("Vendas - Notas") logo depois do Resumo e, no Financeiro, "Boletos a vencer"
+    # e "Títulos vencidos" (ABAS_LOGO_APOS_RESUMO); as outras na ordem de sempre
+    todas = [(rel, tab) for rel in relatorios if not rel.vazio for tab in rel.tabelas]
+    primeiro = {nome: i for i, nome in enumerate(ABAS_LOGO_APOS_RESUMO)}
+    em_ordem = sorted([x for x in todas if x[1].nome in primeiro], key=lambda x: primeiro[x[1].nome]) +         [x for x in todas if x[1].nome not in primeiro]
+    for rel, tabela in em_ordem:
+        if tabela.df.empty:
             continue
-        for tabela in rel.tabelas:
-            if tabela.df.empty:
-                continue
-            nome = f"{rel.prefixo} - {tabela.nome}"
-            aba = wb.create_sheet(_nome_aba(nome, usados))
-            _escrever_tabela(aba, tabela)
-            if tabela.grafico:
-                _adicionar_grafico(aba, tabela)
+        nome = f"{rel.prefixo} - {tabela.nome}"
+        aba = wb.create_sheet(_nome_aba(nome, usados))
+        _escrever_tabela(aba, tabela)
+        if tabela.grafico:
+            _adicionar_grafico(aba, tabela)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -1075,32 +1176,54 @@ def gerar_excel(relatorios, titulo, periodo_txt, filtros_txt=None):
 # PDF
 # =========================================================
 
+# Paleta categórica da rosca: vermelho Nexo Ops primeiro, depois tons distintos (ordem fixa).
+PALETA_PDF = ["E30613", "1F4E79", "F59E0B", "10B981", "6366F1", "9CA3AF", "EC4899", "14B8A6"]
+
+
 def gerar_pdf(relatorios, titulo, periodo_txt, filtros_txt=None):
+    """PDF do relatório (03/12, usuário: "gráficos muito simples e informações amontoadas").
+
+    Página 1: KPIs em cartões + Destaques e Análise lado a lado. Depois, uma seção por tabela: gráfico e tabela lado a
+    lado quando a tabela é estreita (senão gráfico em cima); tabelas pequenas sem gráfico vão em pares; cada seção
+    curta fica inteira na mesma página (não quebra o título longe da tabela)."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
     from reportlab.platypus import (
-        PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+        KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
     )
 
-    azul = colors.HexColor("#" + COR_ESCURA)
-    azul_claro = colors.HexColor("#" + COR_CLARA)
+    escura = colors.HexColor("#" + COR_ESCURA)
+    vermelho = colors.HexColor("#" + COR_BARRA)
+    clara = colors.HexColor("#" + COR_CLARA)
     cinza = colors.HexColor("#6B7280")
+    linha_cinza = colors.HexColor("#E5E7EB")
+    fundo_card = colors.HexColor("#F9FAFB")
 
     base = getSampleStyleSheet()
-    s_titulo = ParagraphStyle("t", parent=base["Title"], fontSize=20, textColor=azul,
-                              alignment=0, spaceAfter=2)
+    s_titulo = ParagraphStyle("t", parent=base["Title"], fontSize=22, leading=26, textColor=escura,
+                              alignment=0, spaceAfter=4)
     s_sub = ParagraphStyle("s", parent=base["Normal"], fontSize=9, textColor=cinza, leading=12)
-    s_h2 = ParagraphStyle("h2", parent=base["Heading2"], fontSize=12, textColor=azul,
-                          spaceBefore=12, spaceAfter=4, keepWithNext=1)
-    s_txt = ParagraphStyle("p", parent=base["Normal"], fontSize=9, leading=12.5)
-    s_aviso = ParagraphStyle("a", parent=s_txt, textColor=colors.HexColor("#B45309"), fontSize=8)
-    s_cel = ParagraphStyle("c", parent=base["Normal"], fontSize=7.5, leading=9)
+    s_h1 = ParagraphStyle("h1", parent=base["Heading1"], fontSize=15, leading=18, textColor=escura,
+                          spaceBefore=4, spaceAfter=6)
+    s_h2 = ParagraphStyle("h2", parent=base["Heading2"], fontSize=11.5, leading=14, textColor=escura,
+                          spaceBefore=0, spaceAfter=0)
+    s_caixa_t = ParagraphStyle("ct", parent=base["Normal"], fontSize=10, leading=13, textColor=escura,
+                               fontName="Helvetica-Bold", spaceAfter=4)
+    s_txt = ParagraphStyle("p", parent=base["Normal"], fontSize=8.5, leading=12, spaceAfter=3,
+                           leftIndent=9, bulletIndent=0)
+    s_aviso = ParagraphStyle("a", parent=base["Normal"], textColor=colors.HexColor("#B45309"), fontSize=8, leading=11)
+    s_nota = ParagraphStyle("n", parent=base["Normal"], textColor=cinza, fontSize=7.5, leading=10,
+                            fontName="Helvetica-Oblique", spaceBefore=3)
+    s_cel = ParagraphStyle("c", parent=base["Normal"], fontSize=7.5, leading=9.5)
+    s_leg = ParagraphStyle("leg", parent=base["Normal"], fontSize=8, leading=10, textColor=cinza,
+                           fontName="Helvetica-Bold", spaceAfter=4)
     s_cel_d = ParagraphStyle("cd", parent=s_cel, alignment=2)
-    s_kl = ParagraphStyle("kl", parent=base["Normal"], fontSize=7.5, textColor=cinza, leading=9)
-    s_kv = ParagraphStyle("kv", parent=base["Normal"], fontSize=14, textColor=azul,
-                          leading=17, fontName="Helvetica-Bold")
+    s_cab = ParagraphStyle("h", parent=s_cel, textColor=colors.white, fontName="Helvetica-Bold")
+    s_cab_d = ParagraphStyle("hd", parent=s_cab, alignment=2)
+    s_kl = ParagraphStyle("kl", parent=base["Normal"], fontSize=7.5, textColor=cinza, leading=9.5)
+    s_kv = ParagraphStyle("kv", parent=base["Normal"], fontSize=15, textColor=escura,
+                          leading=19, fontName="Helvetica-Bold")
     s_kd = ParagraphStyle("kd", parent=base["Normal"], fontSize=7, textColor=cinza, leading=9)
 
     def esc(t):
@@ -1109,42 +1232,139 @@ def gerar_pdf(relatorios, titulo, periodo_txt, filtros_txt=None):
     def cabecalho_rodape(canvas, doc_):
         canvas.saveState()
         w, h = landscape(A4)
-        canvas.setFillColor(azul)
+        canvas.setFillColor(escura)
         canvas.rect(0, h - 22, w, 22, stroke=0, fill=1)
+        canvas.setFillColor(vermelho)
+        canvas.rect(0, h - 25, w, 3, stroke=0, fill=1)
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 9)
         canvas.drawString(28, h - 15, titulo)
         canvas.setFont("Helvetica", 9)
         canvas.drawRightString(w - 28, h - 15, periodo_txt)
+        canvas.setStrokeColor(linha_cinza)
+        canvas.setLineWidth(0.5)
+        canvas.line(28, 28, w - 28, 28)
         canvas.setFillColor(cinza)
         canvas.setFont("Helvetica", 7.5)
-        canvas.drawString(28, 18, f"Gerado em {datetime.now():%d/%m/%Y %H:%M}")
-        canvas.drawRightString(w - 28, 18, f"Página {doc_.page}")
+        canvas.drawString(28, 17, f"Gerado em {datetime.now():%d/%m/%Y %H:%M}")
+        canvas.drawRightString(w - 28, 17, f"Página {doc_.page}")
         canvas.restoreState()
+
+    def titulo_secao(texto, larg):
+        """Título com um traço vermelho embaixo."""
+        t = Table([[Paragraph(esc(texto), s_h2)]], colWidths=[larg])
+        t.setStyle(TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -1), 1.2, vermelho),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        return t
+
+    def tabela_pdf(tabela, df, larg):
+        cols = list(df.columns)
+        dados = [[Paragraph(esc(c), s_cab_d if c in tabela.fmt else s_cab) for c in cols]]
+        for linha in df.itertuples(index=False):
+            dados.append([
+                Paragraph(
+                    esc(formatar_valor(v, tabela.fmt.get(c)) if tabela.fmt.get(c) else
+                        ("-" if (not isinstance(v, str) and pd.isna(v)) else v)),
+                    s_cel_d if c in tabela.fmt else s_cel,
+                )
+                for c, v in zip(cols, linha)
+            ])
+        # largura pelo tamanho do texto: número nunca quebra (usa o maior valor formatado); texto até 45 caracteres
+        pesos = []
+        for c in cols:
+            if c in tabela.fmt:
+                maior = max((len(formatar_valor(v, tabela.fmt[c])) for v in df[c]), default=4)
+                pesos.append(max(maior, len(str(c)) * 0.85, 4) + 1.5)
+            else:
+                tam = df[c].astype(str).str.len().quantile(0.9) if len(df) else 10
+                pesos.append(min(max(tam, len(str(c)) * 0.85, 6), 45))
+        tot = sum(pesos)
+        t = Table(dados, colWidths=[larg * p / tot for p in pesos], repeatRows=1)
+        estilo = [
+            ("BACKGROUND", (0, 0), (-1, 0), escura),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, clara]),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.25, linha_cinza),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ]
+        # linha de total / resultado ("(=) ...") em negrito na composição
+        primeira = cols[0] if cols else None
+        if primeira is not None:
+            for k, v in enumerate(df[primeira].tolist(), start=1):
+                if isinstance(v, str) and v.startswith("(=)"):
+                    estilo.append(("BACKGROUND", (0, k), (-1, k), colors.HexColor("#F3D3D5")))
+        t.setStyle(TableStyle(estilo))
+        return t
+
+    def conteudo_tabela(tabela, larg, com_grafico=True):
+        """Flowables de uma seção (título + gráfico + tabela + aviso de linhas)."""
+        df = tabela.df if tabela.pdf_linhas is None else tabela.df.head(tabela.pdf_linhas)
+        partes = [titulo_secao(tabela.nome, larg), Spacer(1, 6)]
+        desenho = None
+        if com_grafico and tabela.grafico and tabela.pdf_grafico:
+            ncols = len(df.columns)
+            lado = tabela.grafico[0] == "rosca" or ncols <= 6
+            larg_g = larg * (0.42 if lado else 1.0)
+            desenho = _desenho_grafico(df, tabela, larg_g)
+        legenda = None
+        if desenho is not None:                  # título do gráfico: "Top 10 clientes" (03/12, usuário)
+            n_g = min(len(df), 10) if tabela.grafico[0] == "barra" else len(df)
+            tit_g = titulo_grafico(tabela, n_g)
+            legenda = Paragraph(esc(tit_g), s_leg) if tit_g != tabela.nome else Spacer(1, 2)
+        if desenho is not None and lado:
+            larg_t = larg - larg_g - 14
+            lado_a_lado = Table([[[legenda, desenho], tabela_pdf(tabela, df, larg_t)]], colWidths=[larg_g + 14, larg_t])
+            lado_a_lado.setStyle(TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]))
+            partes.append(lado_a_lado)
+        else:
+            if desenho is not None:
+                partes += [legenda, desenho, Spacer(1, 6)]
+            partes.append(tabela_pdf(tabela, df, larg))
+        if tabela.pdf_linhas is not None and len(tabela.df) > tabela.pdf_linhas:
+            partes.append(Paragraph(
+                f"Mostrando as {tabela.pdf_linhas} primeiras de {len(tabela.df)} linhas. "
+                "A lista completa está no arquivo Excel.", s_nota))
+        return partes
+
+    def pequena(tabela):
+        """Tabela curta e estreita sem gráfico: vai em par com a seguinte."""
+        tem_grafico = tabela.grafico and tabela.pdf_grafico and _grafico_util(tabela)
+        n = len(tabela.df) if tabela.pdf_linhas is None else min(len(tabela.df), tabela.pdf_linhas)
+        return not tem_grafico and len(tabela.df.columns) <= 5 and n <= 12
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf, pagesize=landscape(A4), leftMargin=28, rightMargin=28,
-        topMargin=40, bottomMargin=32, title=titulo, author="Análise Faturamento",
+        topMargin=42, bottomMargin=36, title=titulo, author="Análise Faturamento",
     )
     largura = landscape(A4)[0] - 56
     story = []
 
     story.append(Paragraph(esc(titulo), s_titulo))
-    story.append(Paragraph(f"Período: <b>{esc(periodo_txt)}</b>", s_sub))
-    story.append(Paragraph(f"Filtros: {esc(filtros_txt or 'nenhum filtro adicional')}", s_sub))
-    story.append(Spacer(1, 6))
+    story.append(Paragraph(f"Período: <b>{esc(periodo_txt)}</b> &nbsp;·&nbsp; "
+                           f"Filtros: {esc(filtros_txt or 'nenhum filtro adicional')}", s_sub))
+    story.append(Spacer(1, 10))
 
     for idx, rel in enumerate(relatorios):
         if idx > 0:
             story.append(PageBreak())
-        story.append(Paragraph(esc(rel.titulo), s_h2))
+        story.append(Paragraph(esc(rel.titulo), s_h1))
 
         if rel.vazio:
             story.append(Paragraph("Sem dados para o período/filtros selecionados.", s_txt))
             continue
 
-        # ---- KPIs em grade ----
+        # ---- KPIs em cartões (faixa vermelha à esquerda) ----
         if rel.mostrar_kpis and rel.kpis:
             por_linha = 4
             celulas = []
@@ -1158,88 +1378,84 @@ def gerar_pdf(relatorios, titulo, periodo_txt, filtros_txt=None):
                 celulas.append("")
             linhas = [celulas[k:k + por_linha] for k in range(0, len(celulas), por_linha)]
             grade = Table(linhas, colWidths=[largura / por_linha] * por_linha)
-            estilo_grade = [
-                ("BACKGROUND", (c, r), (c, r), azul_claro)
-                for r, linha_k in enumerate(linhas)
-                for c, cel in enumerate(linha_k) if cel != ""
-            ]
+            estilo_grade = []
+            for r, linha_k in enumerate(linhas):
+                for c, cel in enumerate(linha_k):
+                    if cel != "":
+                        estilo_grade += [("BACKGROUND", (c, r), (c, r), fundo_card),
+                                         ("LINEBEFORE", (c, r), (c, r), 3, vermelho),
+                                         ("BOX", (c, r), (c, r), 0.4, linha_cinza)]
             grade.setStyle(TableStyle(estilo_grade + [
-                ("INNERGRID", (0, 0), (-1, -1), 3, colors.white),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
             ]))
             story.append(grade)
+            story.append(Spacer(1, 12))
 
-        # ---- Destaques ----
+        # ---- Destaques e Análise lado a lado ----
+        caixas = []
         if rel.mostrar_destaques and rel.destaques:
-            story.append(Paragraph("Destaques", s_h2))
-            for texto in rel.destaques:
-                story.append(Paragraph(f"•&nbsp;&nbsp;{esc(texto)}", s_txt))
-        for aviso in rel.avisos:
-            story.append(Paragraph(f"Atenção: {esc(aviso)}", s_aviso))
+            caixas.append(("Destaques", rel.destaques))
         if rel.mostrar_destaques and rel.analises:
-            story.append(Paragraph("Análise e sugestões", s_h2))
-            for texto in rel.analises:
-                story.append(Paragraph(f"•&nbsp;&nbsp;{esc(texto)}", s_txt))
+            caixas.append(("Análise e sugestões", rel.analises))
+        if caixas:
+            larg_c = (largura - 12 * (len(caixas) - 1)) / len(caixas)
+            celulas = []
+            for nome, textos in caixas:
+                conteudo = [Paragraph(esc(nome), s_caixa_t)]
+                conteudo += [Paragraph(esc(t), s_txt, bulletText="•") for t in textos]
+                celulas.append(conteudo)
+            larguras_c = []
+            linha_c = []
+            for k, cel in enumerate(celulas):
+                if k:
+                    linha_c.append("")
+                    larguras_c.append(12)
+                linha_c.append(cel)
+                larguras_c.append(larg_c)
+            caixa = Table([linha_c], colWidths=larguras_c)
+            estilo_c = [("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10)]
+            for k in range(0, len(linha_c), 2):
+                estilo_c += [("BOX", (k, 0), (k, 0), 0.5, linha_cinza),
+                             ("LINEABOVE", (k, 0), (k, 0), 2, vermelho)]
+            caixa.setStyle(TableStyle(estilo_c))
+            story.append(caixa)
+        for aviso in rel.avisos:
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(f"Atenção: {esc(aviso)}", s_aviso))
 
-        # ---- Tabelas ----
-        for tabela in rel.tabelas:
-            if tabela.detalhe or tabela.df.empty:
+        # ---- Tabelas: seções; as pequenas em pares ----
+        visiveis = [t for t in rel.tabelas if not t.detalhe and not t.df.empty]
+        if visiveis and (rel.mostrar_kpis or rel.mostrar_destaques):
+            story.append(PageBreak())
+        k = 0
+        while k < len(visiveis):
+            tabela = visiveis[k]
+            if pequena(tabela) and k + 1 < len(visiveis) and pequena(visiveis[k + 1]):
+                larg_m = (largura - 18) / 2
+                par = Table([[conteudo_tabela(tabela, larg_m), "",
+                              conteudo_tabela(visiveis[k + 1], larg_m)]],
+                            colWidths=[larg_m, 18, larg_m])
+                par.setStyle(TableStyle([
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                ]))
+                story += [par, Spacer(1, 16)]
+                k += 2
                 continue
-            story.append(Paragraph(esc(tabela.nome), s_h2))
-            df = tabela.df if tabela.pdf_linhas is None else tabela.df.head(tabela.pdf_linhas)
-
-            if tabela.grafico and tabela.pdf_grafico:
-                desenho = _desenho_grafico(df, tabela, largura)
-                if desenho is not None:
-                    story.append(desenho)
-                    story.append(Spacer(1, 4))
-
-            cols = list(df.columns)
-            dados = [[Paragraph(f"<b>{esc(c)}</b>", ParagraphStyle(
-                "h", parent=s_cel, textColor=colors.white,
-                alignment=0 if c not in tabela.fmt else 2)) for c in cols]]
-            for linha in df.itertuples(index=False):
-                dados.append([
-                    Paragraph(
-                        esc(formatar_valor(v, tabela.fmt.get(c)) if tabela.fmt.get(c) else
-                            ("-" if (not isinstance(v, str) and pd.isna(v)) else v)),
-                        s_cel_d if c in tabela.fmt else s_cel,
-                    )
-                    for c, v in zip(cols, linha)
-                ])
-
-            pesos = []
-            for c in cols:
-                if c in tabela.fmt:
-                    pesos.append(1.0)
-                else:
-                    tam = df[c].astype(str).str.len().quantile(0.9) if len(df) else 10
-                    pesos.append(min(max(tam / 10, 1.2), 4.0))
-            tot = sum(pesos)
-            larguras = [largura * p / tot for p in pesos]
-
-            t = Table(dados, colWidths=larguras, repeatRows=1)
-            t.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), azul),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, azul_claro]),
-                ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#D1D5DB")),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ]))
-            story.append(t)
-            if tabela.pdf_linhas is not None and len(tabela.df) > tabela.pdf_linhas:
-                story.append(Paragraph(
-                    f"Exibindo {tabela.pdf_linhas} de {len(tabela.df)} linhas. "
-                    "Lista completa no arquivo Excel.", s_aviso))
+            partes = conteudo_tabela(tabela, largura, com_grafico=_grafico_util(tabela))
+            n = len(tabela.df) if tabela.pdf_linhas is None else min(len(tabela.df), tabela.pdf_linhas)
+            story += ([KeepTogether(partes)] if n <= 25 else partes) + [Spacer(1, 16)]
+            k += 1
 
         if any(t.detalhe for t in rel.tabelas):
-            story.append(Spacer(1, 8))
             story.append(Paragraph(
-                "O detalhamento nota a nota está disponível no arquivo Excel.", s_sub))
+                "O detalhamento nota a nota está disponível no arquivo Excel.", s_nota))
 
     doc.build(story, onFirstPage=cabecalho_rodape, onLaterPages=cabecalho_rodape)
     return buf.getvalue()
@@ -1256,9 +1472,25 @@ def _rotulo(valor, tipo=None):
     return str(valor)
 
 
+def _grafico_util(tabela):
+    """Gráfico de colunas com uma categoria só (ex.: evolução de um mês) não diz nada: fica de fora."""
+    if not tabela.grafico:
+        return False
+    tipo, col_cat, _ = tabela.grafico
+    if tipo == "coluna" and col_cat in tabela.df.columns and tabela.df[col_cat].nunique() < 2:
+        return False
+    return True
+
+
+def _cortar(texto, n):
+    return texto[:n - 1] + "…" if len(texto) > n else texto
+
+
 def _desenho_grafico(df, tabela, largura):
+    """Gráfico do PDF. barra: horizontal, top 10, rótulo com valor e % do total; coluna: evolução com o último
+    período em destaque; rosca: participação (forma de pagamento) com legenda e %."""
     from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
-    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics.shapes import Drawing, String
     from reportlab.lib import colors
 
     tipo, col_cat, col_val = tabela.grafico
@@ -1267,48 +1499,109 @@ def _desenho_grafico(df, tabela, largura):
 
     eh_moeda = tabela.fmt.get(col_val) == "moeda"
     cor = colors.HexColor("#" + COR_BARRA)
+    escura = colors.HexColor("#" + COR_ESCURA)
+    cinza = colors.HexColor("#6B7280")
     valores = [float(v) if not pd.isna(v) else 0.0 for v in df[col_val]]
     rotulos = [_rotulo(x, tabela.fmt.get(col_cat)) for x in df[col_cat]]
+    # % sobre a tabela inteira (não só as linhas que cabem no gráfico)
+    total = float(pd.to_numeric(tabela.df[col_val], errors="coerce").fillna(0).sum()) or 0.0
+
+    if tipo == "rosca":
+        from reportlab.graphics.charts.doughnut import Doughnut
+        pares = [(r, v) for r, v in zip(rotulos, valores) if v > 0]
+        if not pares:
+            return None
+        altura = max(150, 22 + len(pares) * 15)
+        d = Drawing(largura, altura)
+        diam = min(130, altura - 16, largura * 0.45)
+        ch = Doughnut()
+        ch.x, ch.y = 4, (altura - diam) / 2
+        ch.width = ch.height = diam
+        ch.data = [v for _, v in pares]
+        ch.labels = None
+        ch.innerRadiusFraction = 0.58
+        ch.strokeColor = colors.white
+        ch.strokeWidth = 1
+        for i in range(len(pares)):
+            ch.slices[i].fillColor = colors.HexColor("#" + PALETA_PDF[i % len(PALETA_PDF)])
+            ch.slices[i].strokeColor = colors.white
+        d.add(ch)
+        soma = sum(v for _, v in pares) or 1.0
+        # no centro: % da maior fatia
+        cx, cy = ch.x + diam / 2, ch.y + diam / 2
+        d.add(String(cx, cy + 1, f"{pares[0][1] / soma * 100:.0f}%".replace(".", ","), fontName="Helvetica-Bold",
+                     fontSize=15, fillColor=escura, textAnchor="middle"))
+        d.add(String(cx, cy - 11, _cortar(pares[0][0], 16), fontName="Helvetica", fontSize=6.5,
+                     fillColor=cinza, textAnchor="middle"))
+        # legenda à direita: quadradinho, nome, % e valor
+        lx = ch.x + diam + 14
+        topo = altura / 2 + len(pares) * 15 / 2 - 10
+        largura_txt = max(60, largura - lx)
+        for i, (r, v) in enumerate(pares):
+            y = topo - i * 15
+            from reportlab.graphics.shapes import Rect
+            d.add(Rect(lx, y - 1, 8, 8, fillColor=colors.HexColor("#" + PALETA_PDF[i % len(PALETA_PDF)]),
+                       strokeColor=None))
+            d.add(String(lx + 12, y, _cortar(r, int(largura_txt / 5.2) - 12), fontName="Helvetica", fontSize=7.5,
+                         fillColor=colors.black))
+            d.add(String(largura - 2, y, f"{_p(v / soma * 100)}%  ·  {_abreviar(v, eh_moeda)}", fontName="Helvetica",
+                         fontSize=7.5, fillColor=cinza, textAnchor="end"))
+        return d
 
     if tipo == "barra":
         n = min(len(valores), 10)
-        valores, rotulos = valores[:n], [r[:34] + ("…" if len(r) > 34 else "") for r in rotulos[:n]]
-        altura = 24 + n * 17
+        # coluna dos nomes: o necessário para o maior nome (Helvetica 7 em maiúsculas: ~4,8 pt por letra), até 42%
+        maior = max((len(r) for r in rotulos[:n]), default=4)
+        larg_rot = min(max(40, largura * 0.42), maior * 4.8 + 12)
+        car = max(4, int((larg_rot - 10) / 4.8))
+        valores, rotulos = valores[:n], [_cortar(r, car) for r in rotulos[:n]]
+        passo = 18
+        altura = 14 + n * passo
         d = Drawing(largura, altura)
         ch = HorizontalBarChart()
-        ch.x, ch.y = 200, 8
-        ch.width, ch.height = largura - 290, n * 17
+        ch.x, ch.y = larg_rot, 6
+        ch.width, ch.height = largura - larg_rot - 88, n * passo
         ch.data = [valores]
         ch.categoryAxis.categoryNames = rotulos
         ch.categoryAxis.reverseDirection = 1
         ch.categoryAxis.labels.fontSize = 7
         ch.categoryAxis.labels.fontName = "Helvetica"
         ch.categoryAxis.labels.boxAnchor = "e"
-        ch.categoryAxis.labels.dx = -4
-        ch.categoryAxis.strokeColor = colors.HexColor("#9CA3AF")
+        ch.categoryAxis.labels.dx = -5
+        ch.categoryAxis.strokeColor = colors.HexColor("#D1D5DB")
         ch.categoryAxis.visibleTicks = 0
         ch.valueAxis.visible = 0
         ch.valueAxis.valueMin = 0
-        ch.valueAxis.valueMax = (max(valores) or 1) * 1.28
-        ch.bars[0].fillColor = cor
+        ch.valueAxis.valueMax = (max(valores) or 1) * 1.02
+        ch.bars[0].fillColor = colors.HexColor("#F08A8F")
         ch.bars[0].strokeColor = None
-        ch.barWidth = 9
-        ch.groupSpacing = 4
-        ch.barLabelFormat = lambda v: _abreviar(v, eh_moeda)
-        ch.barLabels.nudge = 22
+        ch.bars[(0, 0)].fillColor = cor          # o maior em vermelho cheio
+        ch.barWidth = 11
+        ch.groupSpacing = passo - 11
+        ch.barSpacing = 0
+
+        def rotulo_barra(v):
+            txt = _abreviar(v, eh_moeda)
+            if total and v:
+                txt += f"  ({_p(v / total * 100)}%)"
+            return txt
+        ch.barLabelFormat = rotulo_barra
         ch.barLabels.fontSize = 7
         ch.barLabels.fontName = "Helvetica"
+        ch.barLabels.fillColor = colors.HexColor("#374151")
         ch.barLabels.boxAnchor = "w"
-        ch.barLabels.dx = -18
+        ch.barLabels.dx = 4
+        ch.barLabels.nudge = 0
+        ch.barLabelArray = None
         d.add(ch)
         return d
 
-    # colunas (evolução mensal)
+    # colunas (evolução)
     n = len(valores)
-    d = Drawing(largura, 165)
+    d = Drawing(largura, 170)
     ch = VerticalBarChart()
-    ch.x, ch.y = 50, 38
-    ch.width, ch.height = largura - 70, 105
+    ch.x, ch.y = 44, 34
+    ch.width, ch.height = largura - 54, 115
     ch.data = [valores]
     ch.categoryAxis.categoryNames = rotulos
     ch.categoryAxis.labels.fontSize = 7
@@ -1317,20 +1610,26 @@ def _desenho_grafico(df, tabela, largura):
     if n > 8:
         ch.categoryAxis.labels.angle = 45
         ch.categoryAxis.labels.boxAnchor = "ne"
-    ch.categoryAxis.strokeColor = colors.HexColor("#9CA3AF")
+    ch.categoryAxis.strokeColor = colors.HexColor("#D1D5DB")
+    ch.categoryAxis.visibleTicks = 0
     ch.valueAxis.valueMin = 0
-    ch.valueAxis.valueMax = (max(valores) or 1) * 1.2
+    ch.valueAxis.valueMax = (max(valores) or 1) * 1.18
     ch.valueAxis.labels.fontSize = 7
+    ch.valueAxis.labels.fillColor = cinza
     ch.valueAxis.labelTextFormat = lambda v: _abreviar(v, False)
-    ch.valueAxis.gridStrokeColor = colors.HexColor("#E5E7EB")
+    ch.valueAxis.strokeColor = None
+    ch.valueAxis.visibleTicks = 0
+    ch.valueAxis.gridStrokeColor = colors.HexColor("#EEF0F3")
     ch.valueAxis.visibleGrid = 1
-    ch.bars[0].fillColor = cor
+    ch.bars[0].fillColor = colors.HexColor("#F08A8F")
     ch.bars[0].strokeColor = None
-    ch.groupSpacing = 6
-    if n <= 14:
+    ch.bars[(0, n - 1)].fillColor = cor          # o período mais recente em vermelho cheio
+    ch.groupSpacing = 6 if n > 12 else 14
+    if n <= 18:
         ch.barLabelFormat = lambda v: _abreviar(v, False)
         ch.barLabels.fontSize = 7
         ch.barLabels.fontName = "Helvetica"
+        ch.barLabels.fillColor = colors.HexColor("#374151")
         ch.barLabels.nudge = 7
     d.add(ch)
     return d
@@ -1345,4 +1644,9 @@ def periodo_texto(inicio, fim):
 
 
 def nome_arquivo(prefixo, inicio, fim, extensao):
-    return f"{prefixo}_{pd.Timestamp(inicio):%Y-%m-%d}_a_{pd.Timestamp(fim):%Y-%m-%d}.{extensao}"
+    """Nome do arquivo baixado: "Relatorio Vendas 01-11-2026 a 30-11-2026.xlsx" (03/12, usuário; antes
+    relatorio_vendas_2026-11-01_a_2026-11-30). Sem acento e sem os caracteres que o Windows não aceita no nome."""
+    base = unicodedata.normalize("NFKD", str(prefixo)).encode("ascii", "ignore").decode()
+    base = re.sub(r'[\\/:*?"<>|]+', " ", base)
+    base = re.sub(r"\s+", " ", base).strip()
+    return f"{base} {pd.Timestamp(inicio):%d-%m-%Y} a {pd.Timestamp(fim):%d-%m-%Y}.{extensao}"

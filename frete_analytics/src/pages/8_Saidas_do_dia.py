@@ -181,24 +181,32 @@ with st.container(border=True):
 from utils.periodo import filtro_periodo  # noqa: E402
 desde, ate = filtro_periodo("saidas", primeira=date(2026, 11, 1), rotulos=("Romaneios de", "até"))
 f1, f2, f3 = st.columns(3)
-situacao = f1.radio("Situação", ["todos", "aguardando saída", "já saíram"], horizontal=True)
+# 30/11 (usuário): abre só com os pendentes; transportadora sai da lista com a saída, nosso carro com o retorno
+situacao = f1.radio("Situação", ["pendentes", "concluídos", "todos"], horizontal=True, key="sai_situacao",
+                    help="Pendente: aguardando saída, ou nosso carro que saiu e ainda não voltou. Concluído: "
+                         "transportadora/Correios com a saída registrada (entregue à transportadora) e nosso carro "
+                         "com o retorno registrado.")
 # 27/11 (usuário): só nosso carro ou só transportadoras, e ver em lista
 tipo = f2.radio("Tipo", ["todos", "nosso carro", "transportadoras"], horizontal=True, key="sai_tipo")
 ver = f3.radio("Mostrar", ["lista", "cartões"], horizontal=True, key="sai_ver",
                help="Lista: uma linha por romaneio; clique na linha para abrir as ações (saída, retorno, canhotos).")
 with romaneio.conectar() as cc:
     lista = romaneio.romaneios_para_saida(
-        cc, desde, ate, {"todos": "todos", "aguardando saída": "aguardando", "já saíram": "saiu"}[situacao])
+        cc, desde, ate, {"todos": "todos", "pendentes": "pendentes", "concluídos": "concluidos"}[situacao])
 if tipo != "todos" and not lista.empty:
     nc = lista["transportadora"].map(romaneio.eh_nosso_carro)
     lista = lista[nc if tipo == "nosso carro" else ~nc].reset_index(drop=True)
 
 # 27/11: sem romaneio no período a página continua (a seção das notas sem romaneio fica embaixo)
 if lista.empty:
-    st.success("Nenhum romaneio nesse período" + ("" if tipo == "todos" else f" ({tipo})") + ".")
+    st.success(("Nada pendente" if situacao == "pendentes" else "Nenhum romaneio") + " nesse período"
+               + ("" if tipo == "todos" else f" ({tipo})") + ".")
 else:
     faltam = lista[lista["saiu_em"].isna()]
-    st.caption(f"{len(faltam)} aguardando saída · {len(lista) - len(faltam)} já saíram")
+    rodando = lista[lista["saiu_em"].notna() & lista["retornou_em"].isna()
+                    & lista["transportadora"].map(romaneio.eh_nosso_carro)]
+    st.caption(f"{len(faltam)} aguardando saída · {len(rodando)} nosso carro na rua (falta o retorno)"
+               + ("" if situacao == "pendentes" else f" · {len(lista) - len(faltam) - len(rodando)} concluídos"))
 
 # 13/11 (velocidade): cada romaneio roda sozinho (fragmento). Abrir canhotos ou
 # marcar uma NF de um romaneio não refaz a página toda. Gravou algo: a página
@@ -352,7 +360,10 @@ def cartao(r):
                                           max_value=date.today(), format="DD/MM/YYYY", key=f"dia_{r.id}")
                 hora = c3.time_input("Hora da saída", datetime.now().time().replace(second=0, microsecond=0),
                                      key=f"hora_{r.id}", step=300)
-                if c3.button("✅ Saiu", key=f"saiu_{r.id}", type="primary", width="stretch"):
+                nc_r = romaneio.eh_nosso_carro(r.transportadora)
+                if c3.button("✅ Saiu" if nc_r else "✅ Registrar saída (entregue)", key=f"saiu_{r.id}",
+                             type="primary", width="stretch",
+                             help=None if nc_r else "A transportadora coletou: o romaneio sai da lista de pendentes."):
                     try:
                         with romaneio.conectar() as cc:
                             romaneio.registrar_saida(cc, r.id, datetime.combine(dia_saida, hora), quem,
@@ -389,6 +400,9 @@ else:
                                "Nº": st.column_config.NumberColumn(format="%d"),
                                "Dia": st.column_config.DateColumn(format="DD/MM/YYYY")})
     linhas_sel = escolha.selection.rows if escolha and escolha.selection else []
+    # 04/12 (IndexError visto pelo usuário): a seleção fica guardada; se a lista diminuiu (romaneio concluído saiu dos
+    # pendentes), a linha guardada pode não existir mais. Nesse caso a seleção antiga é ignorada.
+    linhas_sel = [i for i in linhas_sel if 0 <= i < len(lista)]
     if linhas_sel:
         cartao(next(lista.iloc[[linhas_sel[0]]].itertuples()))
     else:

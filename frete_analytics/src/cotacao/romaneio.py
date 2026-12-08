@@ -155,6 +155,31 @@ CREATE TABLE IF NOT EXISTS canhotos_ausentes (
 );
 """
 
+# 01/12 (usuário): NF tirada de um romaneio antes da saída (a linha vem inteira de romaneio_notas) e NF que vai por
+# outro transporte no romaneio (ex.: Kronos no XML, vai no nosso carro). A NF e a planilha de fretes não mudam.
+ESQUEMA_TIRAR_TROCAR = """
+CREATE TABLE IF NOT EXISTS romaneio_notas_retiradas (
+    id INTEGER PRIMARY KEY,
+    romaneio_id INTEGER NOT NULL,
+    nf INTEGER NOT NULL,
+    pedido INTEGER,
+    volumes INTEGER,
+    nao_entregue_em TEXT,
+    motivo_nao_entregue TEXT,
+    motivo TEXT,
+    retirada_em TEXT NOT NULL,
+    retirada_por TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS nfs_transporte_trocado (
+    id INTEGER PRIMARY KEY,
+    nf INTEGER NOT NULL,
+    transportadora TEXT NOT NULL,
+    marcada_em TEXT NOT NULL,
+    marcada_por TEXT NOT NULL DEFAULT '',
+    desfeita_em TEXT
+);
+"""
+
 # acrescentadas depois (só ADD COLUMN, com backup do banco antes)
 COLUNAS_NOTAS = {"nao_entregue_em": "TEXT", "motivo_nao_entregue": "TEXT"}
 
@@ -223,6 +248,13 @@ def conectar(db_path=None):
         if conn.execute("SELECT COUNT(*) FROM romaneios").fetchone()[0]:
             _backup(conn, "cotacoes_antes_romaneio_saidas")
         conn.executescript(ESQUEMA_SAIDAS)
+    # 01/12 (usuário): tirar NF do romaneio (antes da saída) e trocar o transporte da NF para o romaneio
+    faltam = [n for n in ("romaneio_notas_retiradas", "nfs_transporte_trocado")
+              if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (n,)).fetchone()]
+    if faltam:
+        if conn.execute("SELECT COUNT(*) FROM romaneios").fetchone()[0]:
+            _backup(conn, "cotacoes_antes_tirar_e_trocar_transporte")
+        conn.executescript(ESQUEMA_TIRAR_TROCAR)
     return conn
 
 
@@ -244,18 +276,35 @@ def nfs_em_romaneio_ativo(conn):
            WHERE r.cancelado_em IS NULL AND n.nao_entregue_em IS NULL""")}
 
 
-def nfs_de_transferencia(conn_fat):
-    """Números das NFs da matriz com itens de TRANSFERENCIA (banco do faturamento, só leitura)."""
+def nfs_com_operacao(conn_fat, operacao):
+    """Números das NFs da matriz com itens de `operacao` (TRANSFERENCIA, BONIFICACAO...; banco do faturamento, só
+    leitura)."""
     try:
         return {int(r[0]) for r in conn_fat.execute(
             """SELECT DISTINCT CAST(n.numero AS INTEGER) FROM notas n JOIN itens i ON i.nota_id = n.id
-               WHERE i.tipo_operacao = 'TRANSFERENCIA'""")}
+               WHERE i.tipo_operacao = ?""", (operacao,))}
     except Exception:          # banco de teste sem as tabelas notas/itens
         return set()
 
 
+def nfs_de_transferencia(conn_fat):
+    return nfs_com_operacao(conn_fat, "TRANSFERENCIA")
+
+
+def nfs_de_bonificacao(conn_fat):
+    """NFs com itens de BONIFICACAO, menos as vendas devolvidas sem XML (recusa: a nota inteira saiu, 09/11). Uma venda
+    com bonificação dentro já entra como venda."""
+    nfs = nfs_com_operacao(conn_fat, "BONIFICACAO")
+    try:
+        devolvidas = {int(r[0]) for r in conn_fat.execute(
+            "SELECT nf_venda FROM devolucoes_sem_xml WHERE desfeita_em IS NULL")}
+    except Exception:          # banco de teste sem a tabela
+        devolvidas = set()
+    return nfs - devolvidas
+
+
 def notas_disponiveis(conn_fat, conn_cot, desde, ate, mapa=None):
-    """NFs de venda no período que ainda não estão em romaneio ativo.
+    """NFs de venda, transferência e bonificação no período que ainda não estão em romaneio ativo.
 
     Transportadora terceira: pelo nome curto (KRONOS, TEX...). Sem transportadora
     no XML ou carro próprio: "NOSSO CARRO" (12/11; pode ser também retirada ou
@@ -264,13 +313,18 @@ def notas_disponiveis(conn_fat, conn_cot, desde, ate, mapa=None):
     frete = atualizador.ler_frete_nf(conn_fat)
     # 25/11 (usuário: "notas de transferência não aparecem no romaneio do nosso carro"): além das vendas, entram as
     # transferências (itens TRANSFERENCIA, ex. CFOP 5151 para a NEXO OPS). Sem transportadora no XML, vão para o
-    # NOSSO CARRO como as vendas. Bonificações continuam fora (não pedido).
-    transf = nfs_de_transferencia(conn_fat)
+    # NOSSO CARRO como as vendas.
+    # 01/12 (usuário: NF 281543, bonificação com a Kronos no XML, não aparecia no romaneio da Kronos): entram também as
+    # bonificações, TODAS (decisão do usuário: com transportadora no romaneio dela; sem, no NOSSO CARRO). Nota de venda
+    # devolvida (recusa) continua fora.
+    extras = nfs_de_transferencia(conn_fat) | nfs_de_bonificacao(conn_fat)
     nfs = frete[(frete["status"] == "AUTORIZADA")
-                & ((frete["venda"] == 1) | frete["numero"].astype(int).isin(transf))
+                & ((frete["venda"] == 1) | frete["numero"].astype(int).isin(extras))
                 & frete["data"].str.slice(0, 10).between(desde.isoformat(), ate.isoformat())]
     nfs = nfs[~nfs["numero"].astype(int).isin(nfs_em_romaneio_ativo(conn_cot))]
     nfs = nfs[~nfs["numero"].astype(int).isin(nfs_retiradas(conn_cot))]
+    # 04/12: nota de devolução/troca sem nova saída de mercadoria (só faturamento) não entra em romaneio
+    nfs = nfs[~nfs["numero"].astype(int).isin(atualizador.nfs_troca_sem_saida(conn_fat))]
     if nfs.empty:
         return pd.DataFrame(columns=colunas)
     vinculo = atualizador.vincular_pedidos(conn_fat, nfs)
@@ -280,10 +334,11 @@ def notas_disponiveis(conn_fat, conn_cot, desde, ate, mapa=None):
     manuais = registro.vinculos_manuais(conn_cot)
     vinculo.update(manuais)
     por_correios = nfs_por_correios(conn_cot)
+    trocado = transporte_trocado(conn_cot)          # 01/12: NF que vai por outro transporte (escolha do usuário)
     saida = pd.DataFrame({
         "NF": nfs["numero"].astype(int),
         "DATA": pd.to_datetime(nfs["data"].str.slice(0, 10)),
-        "TRANSPORTADORA": [CORREIOS if int(n) in por_correios else _transportadora(t, mapa)
+        "TRANSPORTADORA": [CORREIOS if int(n) in por_correios else trocado.get(int(n)) or _transportadora(t, mapa)
                            for n, t in zip(nfs["numero"], nfs["transportadora"])],
         "DESTINATARIO": nfs["destinatario"].fillna("").str.upper(),
         "VOLUMES": pd.to_numeric(nfs["volumes"], errors="coerce").astype("Int64"),
@@ -315,6 +370,44 @@ def mandar_pelos_correios(conn, nfs, por=""):
                      [(n, registro.agora(), por or "") for n in novas])
     conn.commit()
     return len(novas)
+
+
+def transporte_trocado(conn):
+    """{nf: transportadora} das NFs que vão por outro transporte no romaneio (01/12)."""
+    return {int(r[0]): r[1] for r in conn.execute(
+        "SELECT nf, transportadora FROM nfs_transporte_trocado WHERE desfeita_em IS NULL")}
+
+
+def trocar_transporte(conn, nfs, destino, por=""):
+    """01/12 (usuário: NF 281531 da Kronos vai no nosso carro): a NF aparece para o romaneio de `destino` em vez do
+    transporte do XML. CORREIOS usa a marca dos Correios (13/11, rastreio). A troca anterior da NF fica desfeita."""
+    destino = (destino or "").strip().upper()
+    if not destino:
+        raise ValueError("Escolha o transporte.")
+    nfs = [int(n) for n in nfs]
+    if not nfs:
+        raise ValueError("Escolha as notas.")
+    agora = registro.agora()
+    conn.executemany("UPDATE nfs_transporte_trocado SET desfeita_em = ? WHERE nf = ? AND desfeita_em IS NULL",
+                     [(agora, n) for n in nfs])
+    conn.executemany("UPDATE nfs_por_correios SET desfeita_em = ? WHERE nf = ? AND desfeita_em IS NULL",
+                     [(agora, n) for n in nfs])
+    if destino == CORREIOS:
+        conn.commit()
+        return mandar_pelos_correios(conn, nfs, por)
+    conn.executemany("INSERT INTO nfs_transporte_trocado (nf, transportadora, marcada_em, marcada_por) VALUES (?,?,?,?)",
+                     [(n, destino, agora, por or "") for n in nfs])
+    conn.commit()
+    return len(nfs)
+
+
+def desfazer_troca_de_transporte(conn, nf):
+    """Volta a NF para o transporte do XML (desfaz a troca e a passagem para os Correios)."""
+    agora = registro.agora()
+    conn.execute("UPDATE nfs_transporte_trocado SET desfeita_em = ? WHERE nf = ? AND desfeita_em IS NULL",
+                 (agora, int(nf)))
+    conn.execute("UPDATE nfs_por_correios SET desfeita_em = ? WHERE nf = ? AND desfeita_em IS NULL", (agora, int(nf)))
+    conn.commit()
 
 
 def tirar_dos_correios(conn, nf):
@@ -394,8 +487,99 @@ def tipo_canhoto(dados):
     return None
 
 
-def salvar_canhoto(conn, nf, dados, por="", romaneio_id=None, pasta=None):
-    """Grava a foto do canhoto assinado: CANHOTO 000281234.jpg (_v2 se já houver). Nunca sobrescreve."""
+# 02/12 (usuário): o canhoto sai como "NF 281455 - NOSSO CARRO" ou, se o pedido for de funcionário, "NF 281455 - FUNCIONARIO";
+# outros envios com o nome do transporte ("NF 281500 - KRONOS", "- CORREIOS", "- RETIRADA"). Os antigos (CANHOTO 000281455)
+# ficam como estão e continuam reconhecidos. Mesma regra em analise_faturamento/dashboard/utils/canhotos.py (MUDAR NOS DOIS).
+FUNCIONARIO = "FUNCIONARIO"
+_PROIBIDOS = re.compile(r'[\\/:*?"<>|]+')
+_CURTOS_EXTRA = {"J.C. LIMA": "GAIVOTA", "J. C. LIMA": "GAIVOTA"}     # razão social da Gaivota no XML
+
+
+def nome_canhoto(nf, sufixo):
+    """'NF 281455 - NOSSO CARRO' (sem o sufixo: 'NF 281455')."""
+    s = _PROIBIDOS.sub(" ", str(sufixo or "")).strip().upper()
+    return f"NF {int(nf)}" + (f" - {' '.join(s.split())}" if s else "")
+
+
+def transporte_curto(nome):
+    """Vazio/carro próprio = NOSSO CARRO; Correios; transportadora conhecida pelo nome curto; outra, a 1ª palavra."""
+    n = " ".join(str(nome or "").upper().split())
+    if not n or any(x in n for x in atualizador.PROPRIO):
+        return NOSSO_CARRO
+    if "CORREIO" in n:
+        return CORREIOS
+    for chave, curto in list(_CURTOS_EXTRA.items()) + [(k, k) for k in config.RASTREIO]:
+        if chave in n:
+            return curto
+    return n.split()[0]
+
+
+def sufixo_canhoto(conn, nf, romaneio_id=None, conn_fat=None):
+    """FUNCIONARIO (pedido liberado como funcionário) > transporte do romaneio > transporte lançado na separação
+    (RETIRADA, CORREIOS, NOSSO CARRO) > transportadora da NF. `conn_fat` = faturamento.db (só leitura; None = abre)."""
+    nf = int(nf)
+    fechar = None
+    if conn_fat is None:
+        try:
+            fechar = atualizador.conectar_faturamento()        # closing(...): abre aqui, fecha no fim
+            conn_fat = fechar.__enter__()
+        except Exception:
+            conn_fat = None
+    try:
+        pedido = None
+        if conn_fat is not None:
+            try:
+                pedido = atualizador.pedido_da_nf(conn_fat, conn, nf)[0]
+            except Exception:
+                pedido = None
+        if pedido is not None:
+            try:
+                r = conn_fat.execute("SELECT tipo_envio FROM fila_pedidos WHERE numero = ? ORDER BY id DESC LIMIT 1",
+                                     (int(pedido),)).fetchone()
+                if r and str(r[0] or "").upper() == FUNCIONARIO:
+                    return FUNCIONARIO
+            except Exception:
+                pass
+        if romaneio_id is None:
+            r = conn.execute("""SELECT r.id FROM romaneio_notas n JOIN romaneios r ON r.id = n.romaneio_id
+                                WHERE n.nf = ? AND r.cancelado_em IS NULL ORDER BY r.id DESC LIMIT 1""", (nf,)).fetchone()
+            romaneio_id = r[0] if r else None
+        if romaneio_id is not None:
+            r = conn.execute("SELECT transportadora FROM romaneios WHERE id = ?", (int(romaneio_id),)).fetchone()
+            if r and r[0]:
+                return transporte_curto(r[0])
+        if conn_fat is not None and pedido is not None:
+            try:
+                r = conn_fat.execute("SELECT envio FROM separacao_mensagens WHERE numero = ? AND desfeito_em IS NULL "
+                                     "ORDER BY id DESC LIMIT 1", (int(pedido),)).fetchone()
+                if r and str(r[0] or "").upper() in ("RETIRADA", CORREIOS, NOSSO_CARRO):
+                    return str(r[0]).upper()
+            except Exception:
+                pass
+        if conn_fat is not None:
+            try:
+                r = conn_fat.execute("SELECT transportadora FROM v_frete_nf WHERE numero = ?", (nf,)).fetchone()
+                return transporte_curto(r[0] if r else None)
+            except Exception:
+                pass
+        return NOSSO_CARRO
+    finally:
+        if fechar is not None:
+            fechar.__exit__(None, None, None)
+
+
+RE_VERSAO = re.compile(r"_v(\d+)\.[A-Za-z]+$")
+
+
+def versao_do_arquivo(nome):
+    """_v2 -> 2; sem _vN -> 1 (nome antigo CANHOTO 000... e o novo NF 281455 - NOSSO CARRO, 02/12)."""
+    m = RE_VERSAO.search(str(nome))
+    return int(m.group(1)) if m else 1
+
+
+def salvar_canhoto(conn, nf, dados, por="", romaneio_id=None, pasta=None, sufixo=None):
+    """Grava a foto do canhoto assinado: NF 281234 - NOSSO CARRO.jpg (02/12; antes CANHOTO 000281234.jpg), _v2 se já houver.
+    Nunca sobrescreve. Sem `sufixo`, calcula (`sufixo_canhoto`)."""
     ext = tipo_canhoto(dados)
     if ext is None:
         raise ValueError("O arquivo não é uma foto JPG/PNG nem um PDF.")
@@ -404,7 +588,12 @@ def salvar_canhoto(conn, nf, dados, por="", romaneio_id=None, pasta=None):
     pasta = Path(pasta) if pasta else pasta_canhotos()
     if not pasta.is_dir():
         raise FileNotFoundError(f"Pasta inacessível: {pasta}")
-    base = f"CANHOTO {int(nf):09d}"
+    if sufixo is None:
+        try:
+            sufixo = sufixo_canhoto(conn, nf, romaneio_id)
+        except Exception:          # sem o transporte: só "NF 281234"
+            sufixo = ""
+    base = nome_canhoto(nf, sufixo)
     # 24/11: a versão conta para qualquer tipo (PDF e depois foto da mesma NF = _v2)
     destino, versao, nome = pasta / f"{base}{ext}", 2, base
     while any((pasta / f"{nome}{e}").exists() for e in TIPOS_CANHOTO.values()):
@@ -523,8 +712,7 @@ def canhotos_na_pasta(pasta=None, segundos=60):
             nf = nf_do_arquivo(e.name)
             if nf is not None:
                 # mais de um arquivo da mesma NF: vale o mais recente; mesma hora, a maior versão (_v2...)
-                m = RE_CANHOTO.match(e.name)
-                quando = (e.stat().st_mtime, int(m.group(2) or 1) if m else 0)
+                quando = (e.stat().st_mtime, versao_do_arquivo(e.name))
                 if nf not in achados or quando > achados[nf][0]:
                     achados[nf] = (quando, str(Path(pasta) / e.name))
     except OSError:
@@ -756,32 +944,20 @@ def registrar(conn, transportadora, codigo, dia, arquivo, destino, notas, por=""
     return cur.lastrowid
 
 
-def incluir_notas(conn, conn_fat, romaneio_id, novas, por="", placa="", motorista="", cpf="", modelo=None):
-    """Inclui NFs num romaneio já gerado (pedido do usuário, 17/11).
-
-    Só antes da saída: depois dela o documento já não seria o que foi na carga.
-    O documento é gerado de novo com todas as notas como uma NOVA versão (_v2, _v3)
-    na mesma pasta; o arquivo anterior fica como está e a troca fica em
-    romaneio_versoes. novas: DataFrame com NF, DESTINATARIO, VOLUMES, PEDIDO (e
-    RASTREIO nos Correios). Placa/motorista/CPF da transportadora não ficam
-    guardados: vêm de novo nos argumentos (em branco = linha para preencher).
-    Devolve o caminho do documento novo."""
+def _documento_novo(conn, conn_fat, romaneio_id, novas, placa, motorista, cpf, modelo, codigo, tirar=()):
+    """Gera a próxima versão (_v2, _v3...) do documento com as notas ativas do romaneio, menos `tirar`, mais `novas`
+    (DataFrame NF, DESTINATARIO, VOLUMES, PEDIDO e RASTREIO opcional). Não grava no banco: devolve (destino, todas,
+    transportadora, arquivo_atual, codigo)."""
     r = conn.execute("SELECT transportadora, codigo, dia, arquivo, cancelado_em, veiculo_id, motorista_id "
                      "FROM romaneios WHERE id = ?", (int(romaneio_id),)).fetchone()
     if r is None or r[4]:
         raise ValueError("Romaneio inexistente ou cancelado.")
-    transportadora, codigo, dia, arquivo_atual, _, veiculo_id, motorista_id = r
+    transportadora, codigo_atual, dia, arquivo_atual, _, veiculo_id, motorista_id = r
+    codigo = (codigo or "").strip() or (codigo_atual or "")
     if saida_atual(conn, romaneio_id):
-        raise ValueError(f"O romaneio nº {romaneio_id} já saiu: gere um romaneio novo para essas notas.")
-    if novas is None or novas.empty:
-        raise ValueError("Escolha as notas para incluir.")
-    ativos = nfs_em_romaneio_ativo(conn)
-    repetidas = [int(n) for n in novas["NF"] if int(n) in ativos]
-    if repetidas:
-        raise ValueError(f"NF já em romaneio ativo: {', '.join(map(str, repetidas))}")
-
+        raise ValueError(f"O romaneio nº {romaneio_id} já saiu: o documento não muda mais (use \"não entregue\").")
     ja = notas_do_romaneio(conn, romaneio_id)
-    ja = ja[ja["nao_entregue_em"].isna()]
+    ja = ja[ja["nao_entregue_em"].isna() & ~ja["nf"].astype(int).isin([int(n) for n in tirar])]
     nomes = {}
     if conn_fat is not None and not ja.empty:
         frete = atualizador.ler_frete_nf(conn_fat)
@@ -794,14 +970,15 @@ def incluir_notas(conn, conn_fat, romaneio_id, novas, por="", placa="", motorist
         "PEDIDO": pd.array(ja["pedido"], dtype="Int64"),
         "RASTREIO": [codigos.get(int(n), "") for n in ja["nf"]],
     })
-    novas = novas.copy()
-    if "RASTREIO" not in novas:
-        novas["RASTREIO"] = [codigos.get(int(n), "") for n in novas["NF"]]
-    todas = pd.concat([existentes, novas[["NF", "DESTINATARIO", "VOLUMES", "PEDIDO", "RASTREIO"]]],
-                      ignore_index=True)
+    partes = [existentes]
+    if novas is not None and not novas.empty:
+        novas = novas.copy()
+        if "RASTREIO" not in novas:
+            novas["RASTREIO"] = [codigos.get(int(n), "") for n in novas["NF"]]
+        partes.append(novas[["NF", "DESTINATARIO", "VOLUMES", "PEDIDO", "RASTREIO"]])
+    todas = pd.concat(partes, ignore_index=True)
     if transportadora != CORREIOS:
         todas = todas.drop(columns="RASTREIO")
-
     if transportadora == NOSSO_CARRO:                # nosso carro: veículo e motorista do cadastro
         v = conn.execute("SELECT nome, placa FROM veiculos WHERE id = ?", (veiculo_id,)).fetchone() \
             if veiculo_id else None
@@ -811,16 +988,45 @@ def incluir_notas(conn, conn_fat, romaneio_id, novas, por="", placa="", motorist
         motorista = motorista or ("" if m is None else m[0])
     dia_ = datetime.fromisoformat(dia).date()
     destino = nome_arquivo(Path(arquivo_atual).parent, transportadora, dia_)
-    gerar_docx(modelo or MODELO, destino, transportadora, codigo, dia_, todas,
-               (placa or "").strip().upper(), (motorista or "").strip().upper(), (cpf or "").strip())
+    if not todas.empty:
+        gerar_docx(modelo or MODELO, destino, transportadora, codigo, dia_, todas,
+                   (placa or "").strip().upper(), (motorista or "").strip().upper(), (cpf or "").strip())
+    return destino, todas, transportadora, arquivo_atual, codigo
+
+
+def incluir_notas(conn, conn_fat, romaneio_id, novas, por="", placa="", motorista="", cpf="", modelo=None, codigo=None):
+    """Inclui NFs num romaneio já gerado (pedido do usuário, 17/11).
+
+    Só antes da saída: depois dela o documento já não seria o que foi na carga.
+    O documento é gerado de novo com todas as notas como uma NOVA versão (_v2, _v3)
+    na mesma pasta; o arquivo anterior fica como está e a troca fica em
+    romaneio_versoes. novas: DataFrame com NF, DESTINATARIO, VOLUMES, PEDIDO (e
+    RASTREIO nos Correios). Placa/motorista/CPF da transportadora não ficam
+    guardados: vêm de novo nos argumentos (em branco = linha para preencher).
+    codigo (01/12, usuário: "só falta poder colocar o número da cotação"): nº da ordem de coleta; preenchido e diferente
+    do guardado, passa a valer no romaneio e no documento novo. None/vazio = mantém o que já estava.
+    Devolve o caminho do documento novo."""
+    r = conn.execute("SELECT cancelado_em FROM romaneios WHERE id = ?", (int(romaneio_id),)).fetchone()
+    if r is None or r[0]:
+        raise ValueError("Romaneio inexistente ou cancelado.")
+    if saida_atual(conn, romaneio_id):
+        raise ValueError(f"O romaneio nº {romaneio_id} já saiu: gere um romaneio novo para essas notas.")
+    if novas is None or novas.empty:
+        raise ValueError("Escolha as notas para incluir.")
+    ativos = nfs_em_romaneio_ativo(conn)
+    repetidas = [int(n) for n in novas["NF"] if int(n) in ativos]
+    if repetidas:
+        raise ValueError(f"NF já em romaneio ativo: {', '.join(map(str, repetidas))}")
+    destino, todas, transportadora, arquivo_atual, codigo = _documento_novo(
+        conn, conn_fat, romaneio_id, novas, placa, motorista, cpf, modelo, codigo)
 
     total = int(sum(int(v) for v in todas["VOLUMES"].fillna(0)))
     conn.executemany(
         "INSERT INTO romaneio_notas (romaneio_id, nf, pedido, volumes) VALUES (?,?,?,?)",
         [(int(romaneio_id), int(n.NF), None if pd.isna(n.PEDIDO) else int(n.PEDIDO),
           None if pd.isna(n.VOLUMES) else int(n.VOLUMES)) for n in novas.itertuples()])
-    conn.execute("UPDATE romaneios SET arquivo = ?, total_volumes = ? WHERE id = ?",
-                 (str(destino), total, int(romaneio_id)))
+    conn.execute("UPDATE romaneios SET arquivo = ?, total_volumes = ?, codigo = ? WHERE id = ?",
+                 (str(destino), total, codigo, int(romaneio_id)))
     conn.execute("INSERT INTO romaneio_versoes (romaneio_id, arquivo_anterior, arquivo_novo, nfs_incluidas, "
                  "criado_em, criado_por) VALUES (?,?,?,?,?,?)",
                  (int(romaneio_id), arquivo_atual, str(destino), ", ".join(str(int(n)) for n in novas["NF"]),
@@ -830,6 +1036,59 @@ def incluir_notas(conn, conn_fat, romaneio_id, novas, por="", placa="", motorist
             registrar_rastreio(conn, n.NF, n.RASTREIO, por)
     conn.commit()
     return destino
+
+
+def tirar_do_romaneio(conn, conn_fat, romaneio_id, nfs, por="", motivo="", placa="", motorista="", cpf="",
+                      modelo=None):
+    """01/12 (usuário: "remover uma nota de um romaneio sem ser na opção de não entregue"): antes da saída, a NF sai do
+    romaneio e volta a ficar disponível. Nada se perde: a linha vai inteira para `romaneio_notas_retiradas` (com quem,
+    quando e o motivo) e sai de `romaneio_notas`; serve também para NF já marcada "não entregue" por engano (deixa de
+    contar como não entregue). O documento sai numa nova versão sem ela (o anterior fica). Sem nenhuma nota sobrando, o
+    documento não muda (cancele o romaneio). Devolve o caminho do documento novo ou None."""
+    nfs = sorted({int(n) for n in nfs})
+    if not nfs:
+        raise ValueError("Escolha as notas para tirar do romaneio.")
+    r = conn.execute("SELECT cancelado_em FROM romaneios WHERE id = ?", (int(romaneio_id),)).fetchone()
+    if r is None or r[0]:
+        raise ValueError("Romaneio inexistente ou cancelado.")
+    if saida_atual(conn, romaneio_id):
+        raise ValueError(f"O romaneio nº {romaneio_id} já saiu: use \"não entregue\" para a NF que voltou.")
+    linhas = notas_do_romaneio(conn, romaneio_id)
+    fora = [n for n in nfs if n not in set(linhas["nf"].astype(int))]
+    if fora:
+        raise ValueError(f"NF fora do romaneio nº {romaneio_id}: {', '.join(map(str, fora))}")
+    sobram = linhas[linhas["nao_entregue_em"].isna() & ~linhas["nf"].astype(int).isin(nfs)]
+    destino = None
+    if not sobram.empty:
+        destino, todas, _, arquivo_atual, codigo = _documento_novo(
+            conn, conn_fat, romaneio_id, None, placa, motorista, cpf, modelo, None, tirar=nfs)
+    agora = registro.agora()
+    conn.executemany(
+        """INSERT INTO romaneio_notas_retiradas (romaneio_id, nf, pedido, volumes, nao_entregue_em, motivo_nao_entregue,
+               motivo, retirada_em, retirada_por)
+           SELECT romaneio_id, nf, pedido, volumes, nao_entregue_em, motivo_nao_entregue, ?, ?, ?
+           FROM romaneio_notas WHERE romaneio_id = ? AND nf = ?""",
+        [((motivo or "").strip() or None, agora, por or "", int(romaneio_id), n) for n in nfs])
+    conn.executemany("DELETE FROM romaneio_notas WHERE romaneio_id = ? AND nf = ?", [(int(romaneio_id), n) for n in nfs])
+    total = int(pd.to_numeric(sobram["volumes"], errors="coerce").fillna(0).sum())
+    if destino is not None:
+        conn.execute("UPDATE romaneios SET arquivo = ?, total_volumes = ? WHERE id = ?",
+                     (str(destino), total, int(romaneio_id)))
+        conn.execute("INSERT INTO romaneio_versoes (romaneio_id, arquivo_anterior, arquivo_novo, nfs_incluidas, "
+                     "criado_em, criado_por) VALUES (?,?,?,?,?,?)",
+                     (int(romaneio_id), arquivo_atual, str(destino),
+                      "retiradas: " + ", ".join(map(str, nfs)), agora, por or ""))
+    else:
+        conn.execute("UPDATE romaneios SET total_volumes = ? WHERE id = ?", (total, int(romaneio_id)))
+    conn.commit()
+    return destino
+
+
+def notas_retiradas(conn, romaneio_id=None):
+    """Histórico das NFs tiradas de romaneios (01/12)."""
+    sql = ("SELECT romaneio_id, nf, volumes, motivo, retirada_em, retirada_por FROM romaneio_notas_retiradas"
+           + (" WHERE romaneio_id = ?" if romaneio_id is not None else "") + " ORDER BY id DESC")
+    return pd.read_sql_query(sql, conn, params=(int(romaneio_id),) if romaneio_id is not None else ())
 
 
 def cancelar(conn, romaneio_id, motivo):
@@ -908,8 +1167,14 @@ def romaneios_para_saida(conn, desde=None, ate=None, situacao="todos"):
     """Romaneios ativos com a saída (se já registrada).
 
     desde/ate: dia do romaneio (None = sem limite). situacao (13/11): "todos",
-    "aguardando" (sem saída) ou "saiu" (com saída registrada)."""
-    filtro = {"aguardando": " AND s.id IS NULL", "saiu": " AND s.id IS NOT NULL"}.get(situacao, "")
+    "aguardando" (sem saída) ou "saiu" (com saída registrada).
+    30/11 (usuário: "devem sair dessa lista e ficar apenas os que ainda estão pendentes"): "pendentes" e
+    "concluidos". Transportadora e Correios terminam na saída (entregue à transportadora); o NOSSO CARRO só termina
+    quando volta (retorno registrado). Canhoto não entra aqui: tem aviso próprio de atraso."""
+    tem_retorno = ("EXISTS (SELECT 1 FROM romaneio_retornos t WHERE t.romaneio_id = r.id AND t.desfeita_em IS NULL)")
+    concluido = f"(s.id IS NOT NULL AND (UPPER(TRIM(r.transportadora)) <> '{NOSSO_CARRO}' OR {tem_retorno}))"
+    filtro = {"aguardando": " AND s.id IS NULL", "saiu": " AND s.id IS NOT NULL",
+              "pendentes": f" AND NOT {concluido}", "concluidos": f" AND {concluido}"}.get(situacao, "")
     return pd.read_sql_query(
         """SELECT r.id, r.dia, r.transportadora, r.codigo, r.total_volumes, r.destino,
                   (SELECT COUNT(*) FROM romaneio_notas n WHERE n.romaneio_id = r.id
@@ -1271,7 +1536,7 @@ def resumo_canhotos_romaneios(conn, ids):
 
 def nfs_sem_romaneio(conn_fat, conn_cot, desde, ate, mapa=None):
     """27/11 (usuário): NFs do período que não estão em romaneio ativo (inclusive as marcadas como retirada), com a
-    situação do canhoto. Base: `notas_disponiveis` (vendas e transferências) + as retiradas."""
+    situação do canhoto. Base: `notas_disponiveis` (vendas, transferências e bonificações) + as retiradas."""
     base = notas_disponiveis(conn_fat, conn_cot, desde, ate, mapa)
     ret = nfs_retiradas(conn_cot)
     if ret:

@@ -90,12 +90,55 @@ def dados_do_pdf(arquivo, ler_texto=None):
         texto = ler_texto(caminho)
     except Exception:
         return {}
+    ie, ie_situacao = ler_ie(texto)
+    cep, cep_ok = ler_cep(texto)
     vend = re.search(r"Vendedor\s*:\s*\((\d+)\)\s*(.+)", texto)
     transp = re.search(r"Transportadora[ \t]*:[ \t]*\([ \t]*(\d*)[ \t]*\)[ \t]*([^\n]*)", texto)
     cid = re.search(r"Cidade\s*:\s*(.+?)/([A-Z]{2})\s+CEP", texto)
     return {"vendedor": vend.group(2).strip() if vend else None,
             "transportadora_pedido": (transp.group(2).strip() or None) if transp else None,
-            "cidade": cid.group(1).strip() if cid else None, "uf": cid.group(2) if cid else None}
+            "cidade": cid.group(1).strip() if cid else None, "uf": cid.group(2) if cid else None,
+            "ie": ie, "ie_situacao": ie_situacao, "cep": cep, "cep_ok": cep_ok}
+
+
+# 01/12 (usuário: "ser avisado quando não tiver a informação de IE" na ficha do pedido). No PDF do Protheus a I.E. do
+# cliente vem na linha do telefone: "TEL : (11 ) 5555-0000 I.E. : 123.456.789.110" / "I.E. : ISENTO" / "I.E. :" (vazio).
+# A da própria empresa, no cabeçalho, vem como "IE:" (sem pontos) e não casa. Levantamento em 01/12 (120 PDFs): 81 com número,
+# 36 ISENTO, 2 vazios, 1 sem a linha.
+RE_IE = re.compile(r"I\.E\.\s*:[ \t]*([^\n]*)")
+IE_NUMERO, IE_ISENTO, IE_VAZIO, IE_NAO_LIDO = "numero", "isento", "vazio", "nao_lido"
+
+
+def ler_ie(texto):
+    """(valor, situação): situação = numero | isento | vazio | nao_lido (linha da I.E. não achada no PDF)."""
+    m = RE_IE.search(texto or "")
+    if m is None:
+        return None, IE_NAO_LIDO
+    valor = " ".join(m.group(1).split())
+    if not valor:
+        return "", IE_VAZIO
+    if "ISENT" in valor.upper():
+        return "ISENTO", IE_ISENTO
+    return valor, IE_NUMERO
+
+
+# 02/12 (usuário): CEP do cliente na ficha, ao lado da I.E.: completo = 00000-000 (verde); fora disso, vermelho. No PDF do
+# Protheus vem como "CEP : 01234-567" (o da empresa, no cabeçalho, vem sem o rótulo). Levantamento em 02/12: 150 de 150 completos.
+RE_CEP = re.compile(r"\bCEP\s*:[ \t]*([^\n]*)")
+RE_CEP_COMPLETO = re.compile(r"\d{5}-\d{3}")
+
+
+def ler_cep(texto):
+    """(valor, completo): completo = True para 00000-000, False para outro formato ou vazio, None se a linha não existe."""
+    m = RE_CEP.search(texto or "")
+    if m is None:
+        return None, None
+    valor = " ".join(m.group(1).split())
+    return valor, bool(RE_CEP_COMPLETO.fullmatch(valor))
+
+
+def so_digitos(valor):
+    return "".join(ch for ch in str(valor or "") if ch.isdigit())
 
 
 def _pedido(conn, numero, ler_texto=None):
@@ -172,6 +215,14 @@ def buscar(conn, numero, ler_texto=None):
 _PROPRIO = ("CARRO PROPRIO", "CARRO PRÓPRIO", "NOSSO CARRO", "NEXO OPS")
 
 
+def _juntas(c):
+    """01/12: {pedido juntado: principal} do Frete Analytics (cotação de um pedido que vai junto com outro)."""
+    if not _tem(c, "cotacoes_juntas"):
+        return {}
+    return {int(r[0]): int(r[1]) for r in c.execute(
+        "SELECT pedido, principal FROM cotacoes_juntas WHERE desfeita_em IS NULL")}
+
+
 def cotacao_do_pedido(numero):
     """Cotação registrada no Frete Analytics (cotacoes.db, só leitura): {situacao, criada_em, pedidas,
     responderam} ou None."""
@@ -183,6 +234,8 @@ def cotacao_do_pedido(numero):
                 return None
             exc = (" AND p.excluida_em IS NULL" if "excluida_em" in
                    {r[1] for r in c.execute("PRAGMA table_info(propostas)")} else "")   # excluir: 24/11
+            principal = _juntas(c).get(int(numero))          # 01/12: junto à cotação de outro pedido
+            numero = principal or numero
             row = c.execute(
                 f"""SELECT c.criada_em, c.cancelada_em, COUNT(p.id), SUM(p.situacao = 'respondeu'),
                           SUM(p.situacao = 'aguardando')
@@ -193,7 +246,57 @@ def cotacao_do_pedido(numero):
     if not row:
         return None
     situacao = "cancelada" if row[1] else ("aguardando resposta" if (row[4] or 0) > 0 else "finalizada")
-    return {"criada_em": row[0], "situacao": situacao, "pedidas": int(row[2] or 0), "responderam": int(row[3] or 0)}
+    r = {"criada_em": row[0], "situacao": situacao, "pedidas": int(row[2] or 0), "responderam": int(row[3] or 0)}
+    if principal:
+        r.update(principal=principal, situacao=f"junto à cotação do pedido {principal} ({situacao})")
+    return r
+
+
+def cotacoes_dos_pedidos(numeros):
+    """30/11: `cotacao_do_pedido` de vários pedidos numa consulta só (listas do Faturar): {pedido: dict}. Pedido sem
+    cotação fica de fora."""
+    numeros = sorted({int(n) for n in numeros})
+    if not numeros or not DB_FRETE.exists():
+        return {}
+    try:
+        with closing(sqlite3.connect(f"file:{DB_FRETE}?mode=ro", uri=True, timeout=10)) as c:
+            if not _tem(c, "cotacoes"):
+                return {}
+            exc = (" AND p.excluida_em IS NULL" if "excluida_em" in
+                   {r[1] for r in c.execute("PRAGMA table_info(propostas)")} else "")
+            juntas = {n: p for n, p in _juntas(c).items() if n in numeros}        # 01/12
+            consulta_ = sorted(set(numeros) | set(juntas.values()))
+            marcas = ",".join("?" * len(consulta_))
+            linhas = c.execute(
+                f"""SELECT c.pedido, c.criada_em, c.cancelada_em, COUNT(p.id), SUM(p.situacao = 'respondeu'),
+                          SUM(p.situacao = 'aguardando')
+                   FROM cotacoes c LEFT JOIN propostas p ON p.pedido = c.pedido{exc} WHERE c.pedido IN ({marcas})
+                   GROUP BY c.pedido""", consulta_).fetchall()
+    except sqlite3.Error:
+        return {}
+    todas = {int(r[0]): {"criada_em": r[1],
+                         "situacao": "cancelada" if r[2] else ("aguardando resposta" if (r[5] or 0) > 0 else "finalizada"),
+                         "pedidas": int(r[3] or 0), "responderam": int(r[4] or 0)} for r in linhas}
+    saida = {n: todas[n] for n in numeros if n in todas and n not in juntas}
+    for n, p in juntas.items():          # 01/12: o juntado aponta para a cotação principal
+        if p in todas:
+            saida[n] = {**todas[p], "principal": p,
+                        "situacao": f"junto à cotação do pedido {p} ({todas[p]['situacao']})"}
+    return saida
+
+
+def link_cotacao(numero, envio, cot):
+    """30/11 (usuário): endereço da cotação para a coluna "Cotação" do Faturar, com o texto do link depois do "#"
+    (a coluna mostra só esse texto). Com cotação: abre a cotação. Sem cotação e transporte TRANSPORTADORA: abre a
+    Cotação nova já com o pedido (a mensagem sai pronta com as caixas da separação). Outro transporte: None."""
+    n = int(numero)
+    if cot and cot.get("principal"):       # 01/12: pedido junto à cotação de outro
+        return f"/fretes/Cotacoes?aba=aberto&pedido={cot['principal']}#🔗 Junto ao {cot['principal']}"
+    if cot:
+        return f"/fretes/Cotacoes?aba=aberto&pedido={n}#Ver ({cot['responderam']} de {cot['pedidas']} responderam)"
+    if str(envio or "").upper() == "TRANSPORTADORA":
+        return f"/fretes/Cotacoes?aba=nova&pedido={n}#🚚 Cotar"
+    return None
 
 
 def vai_por_transportadora(r):

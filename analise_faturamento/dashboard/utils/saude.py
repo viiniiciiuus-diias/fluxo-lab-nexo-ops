@@ -357,7 +357,8 @@ RE_ATO = re.compile(r"\bATO\b")
 
 # ---------------------------------------------------------------- conferido à mão (13/11)
 CONFERIDO = "conferido"
-TIPOS_CONFERENCIA = ("boleto", "cnab", "pedido")   # pedido: NF x pedido baixado (13/11)
+TIPOS_CONFERENCIA = ("boleto", "cnab", "pedido", "pagamento")   # pedido: NF x pedido baixado (13/11)
+# pagamento (02/12): NF à vista/LINK PGTO sem pagamento lançado nas planilhas, conferida (painel Financeiro)
 
 
 def conferidos(conn, tipo):
@@ -473,9 +474,11 @@ def boletos_pendentes(conn, nomes_boletos, condicoes_sem_boleto, inicio, fim, ho
     notas["boletos_esperados"] = (notas["qtd_parcelas"] - no_ato.astype(int)).clip(lower=0).astype("Int64")
 
     marcadas = conferidos(conn, "boleto")
+    from . import trocas            # 04/12: nota de devolução/troca que usa o boleto da original (ou sem boleto)
+    sem_boleto_troca = trocas.nfs_sem_boleto_proprio(conn)
 
     def _situacao(r):
-        if r["sem_boleto"] or r["boletos_esperados"] == 0:
+        if r["sem_boleto"] or r["boletos_esperados"] == 0 or int(r["numero"]) in sem_boleto_troca:
             return "condição sem boleto"
         if int(r["numero"]) in marcadas:      # conferida à mão (13/11): ex. boleto gerado direto no banco
             return CONFERIDO
@@ -662,7 +665,10 @@ def vendas_fora_da_aba_fretes(conn, nfs_planilha, inicio, fim):
         params=(CNPJ_MATRIZ, inicio.isoformat(), fim.isoformat()),
     )
     proprio = df["transportadora"].str.upper().str.contains("|".join(_PROPRIO), regex=True)
-    df = df[~proprio & ~df["numero"].isin(nfs_planilha)].copy()
+    from . import trocas            # 04/12: nota de devolução/troca sem nova saída de mercadoria não vai para a aba Fretes
+    sem_saida = trocas.nfs_sem_saida(conn)
+    sem_saida_mask = pd.to_numeric(df["numero"], errors="coerce").isin(sem_saida)
+    df = df[~proprio & ~df["numero"].isin(nfs_planilha) & ~sem_saida_mask].copy()
     df["origem"] = df.apply(
         lambda r: "carta de correção" if pd.notna(r["cce_sequencia"])
         and (r["transportadora_xml"] or "").strip().upper() != (r["transportadora"] or "").strip().upper() else "XML",

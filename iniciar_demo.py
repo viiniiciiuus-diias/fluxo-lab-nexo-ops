@@ -20,13 +20,15 @@ RAIZ = Path(__file__).resolve().parent
 ENV = dict(os.environ, PYTHONUTF8="1", CR_DEMO="1", CR_SEM_LOGIN="1",
            DEMO_REDE=str(RAIZ / "demo_dados" / "rede"),
            CR_PLANILHA_ESTOQUE=str(RAIZ / "demo_dados" / "estoque" / "MAPA DO ESTOQUE (DEMO).xlsx"),
-           CR_URL_PORTAL="http://localhost:8600/", PYTHONWARNINGS="ignore", CR_PORTAL_PORTA="8600", CR_PORTA_FATURAMENTO="8601", CR_PORTA_FRETES="8602")
+           CR_URL_PORTAL="http://localhost:8600/", CR_URL_FATURAMENTO="http://localhost:8601/", CR_URL_FRETES="http://localhost:8602/",
+           PYTHONWARNINGS="ignore", CR_PORTAL_PORTA="8600", CR_PORTA_FATURAMENTO="8601", CR_PORTA_FRETES="8602")
 
 
 def painel(pasta, script, porta):
     return subprocess.Popen([sys.executable, "-m", "streamlit", "run", script, "--server.port", str(porta),
                              "--server.address", "127.0.0.1", "--server.headless", "true",
-                             "--browser.gatherUsageStats", "false"], cwd=RAIZ / pasta, env=ENV)
+                             "--browser.gatherUsageStats", "false",
+                             "--client.showSidebarNavigation", "false"], cwd=RAIZ / pasta, env=ENV)
 
 
 def main():

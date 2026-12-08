@@ -1,0 +1,173 @@
+[
+ {
+  "grupo": "Faturamento",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "inicio",
+    "titulo": "Faturamento"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Vendas",
+    "titulo": "Vendas"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Vendedores",
+    "titulo": "Vendedores"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Previsao",
+    "titulo": "Previsão"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Transferencias",
+    "titulo": "Transferências"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Bonificacoes",
+    "titulo": "Bonificações"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "CFOPs",
+    "titulo": "CFOPs"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Regioes",
+    "titulo": "Regiões"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Relatorios",
+    "titulo": "Relatórios"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Resumo_do_dia",
+    "titulo": "Resumo do dia"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Exportacao",
+    "titulo": "Exportação"
+   }
+  ]
+ },
+ {
+  "grupo": "Controle",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Saude_dos_Dados",
+    "titulo": "Saúde dos dados"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Separacao_de_Pedidos",
+    "titulo": "Separação de pedidos"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Faturar",
+    "titulo": "Faturar"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Devolucoes",
+    "titulo": "Devoluções"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Agendamentos",
+    "titulo": "Agendamentos"
+   }
+  ]
+ },
+ {
+  "grupo": "Fitora",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Fitora",
+    "titulo": "Fitora"
+   }
+  ]
+ },
+ {
+  "grupo": "Fretes",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Fretes",
+    "titulo": "Fretes x faturamento"
+   },
+   {
+    "app": "fretes",
+    "pagina": "inicio",
+    "titulo": "Frete Analytics"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Cotacoes",
+    "titulo": "Cotações"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Atualizar_planilha",
+    "titulo": "Atualizar planilha"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Rateio_de_frete",
+    "titulo": "Rateio de frete"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Ocorrencias",
+    "titulo": "Ocorrências"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Romaneio",
+    "titulo": "Romaneio de entrega"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Saidas_do_dia",
+    "titulo": "Saídas do dia"
+   }
+  ]
+ },
+ {
+  "grupo": "Financeiro",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Financeiro",
+    "titulo": "Financeiro"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Cobranca",
+    "titulo": "Cobrança do dia"
+   }
+  ]
+ },
+ {
+  "grupo": "Estoque",
+  "itens": [
+   {
+    "app": "portal",
+    "pagina": "estoque",
+    "titulo": "Mapa do estoque",
+    "url": "/estoque"
+   }
+  ]
+ }
+]

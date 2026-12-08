@@ -391,12 +391,53 @@ def _ler_com_cache(chave, caminho, ler, fixo=False):
     if guardado and guardado[0] == mtime:
         _CACHE_OC[chave] = (mtime, guardado[1], agora)
         return guardado[1]
+    # 03/12 (velocidade): o que já foi lido fica também em disco, pela data do arquivo. Antes, a 1ª abertura da página
+    # depois de ligar o painel relia todos os PDFs de pedido (pdfplumber, ~0,5-1 s cada: 24 PDFs = 10 s).
+    disco = _disco()
+    k = _chave_disco(chave)
+    if k in disco and disco[k][0] == mtime:
+        _CACHE_OC[chave] = (mtime, disco[k][1], agora)
+        return disco[k][1]
     try:
         valor = ler(caminho)
     except Exception:            # arquivo ruim: sem OC automática (pode digitar)
         valor = ""
     _CACHE_OC[chave] = (mtime, valor, agora)
+    disco[k] = [mtime, valor]
+    _gravar_disco(disco)
     return valor
+
+
+ARQUIVO_LEITURAS = config.PASTA_CACHE / "leituras_oc_bairro.json"
+_DISCO = []
+
+
+def _chave_disco(chave):
+    return "|".join(str(x) for x in chave)
+
+
+def _disco():
+    """{chave: [data do arquivo, valor lido]} guardado em data/cache (só leituras de PDF/XML; nada de cliente além da OC
+    e do bairro, que já estão nos próprios arquivos). Arquivo ruim ou ausente = começa vazio."""
+    if not _DISCO:
+        try:
+            import json
+            _DISCO.append(json.loads(ARQUIVO_LEITURAS.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _DISCO.append({})
+    return _DISCO[0]
+
+
+def _gravar_disco(dados):
+    import json
+    import os
+    try:
+        ARQUIVO_LEITURAS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ARQUIVO_LEITURAS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, ARQUIVO_LEITURAS)
+    except OSError:              # sem disco: continua só com a memória
+        pass
 
 
 def oc_da_nf(nf, pasta=None):

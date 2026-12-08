@@ -165,3 +165,6 @@ htmlcov/
 *.orig
 # Portfolio: lista publica de municipios (IBGE) entra no Git
 !config/municipios.csv
+
+# 02/12: nomes de pessoas do financeiro (nome -> funcao), so local
+config/nomes_financeiro.txt

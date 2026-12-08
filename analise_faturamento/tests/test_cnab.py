@@ -1,4 +1,4 @@
-"""Conferência CNAB (Itaú 400) x boletos previstos x pasta BOLETOS."""
+"""Conferência CNAB (Banco 400) x boletos previstos x pasta BOLETOS."""
 
 import pandas as pd
 

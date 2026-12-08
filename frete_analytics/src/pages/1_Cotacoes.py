@@ -23,11 +23,17 @@ st.set_page_config(page_title="Cotações", page_icon="🚚", layout="wide")
 st.title("Cotações")
 
 ABAS = {"nova": "Nova cotação", "aberto": "Em aberto", "indicadores": "Indicadores"}
+# 03/12 (usuário): só as partes liberadas no perfil (sub-liberação; sem nenhuma marcada, todas)
+from utils.portal import abas_liberadas  # noqa: E402
+ABAS = dict(abas_liberadas("Cotacoes", list(ABAS.items())))
 TELAS = {"nova": "nova_cotacao.py", "aberto": "em_aberto.py", "indicadores": "indicadores.py"}
 if "cot_aba" not in st.session_state:
     pedida = str(st.query_params.get("aba", ""))
-    st.session_state["cot_aba"] = pedida if pedida in ABAS else ("aberto" if st.query_params.get("pedido") else "nova")
+    st.session_state["cot_aba"] = pedida if pedida in ABAS else (
+        "aberto" if st.query_params.get("pedido") and "aberto" in ABAS else next(iter(ABAS)))
+elif st.session_state["cot_aba"] not in ABAS:
+    st.session_state["cot_aba"] = next(iter(ABAS))
 aba = st.segmented_control("Parte", list(ABAS), format_func=ABAS.get, key="cot_aba", label_visibility="collapsed")
-aba = aba or "nova"
+aba = aba if aba in ABAS else next(iter(ABAS))
 
 runpy.run_path(str(SRC / "telas" / TELAS[aba]), run_name="__main__")

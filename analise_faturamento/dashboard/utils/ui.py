@@ -275,13 +275,18 @@ def aplicar_tema(fig, height=None):
     podem importar esta função diretamente.
     """
 
+    nome = _template_da_tela()
     fig.update_layout(
-        template=_template_da_tela(),   # nexo_escuro ou nexo_claro, já misturados em visual.py (25/11)
+        template=nome,                  # nexo_escuro ou nexo_claro, já misturados em visual.py (25/11)
         height=height,
         margin=dict(l=20, r=20, t=20, b=20),
         transition=dict(duration=250, easing="cubic-in-out"),
         separators=",.",  # padrão brasileiro: 1.234.567,89
     )
+    try:                                # 03/12: o st.plotly_chart não aplica o tema de novo
+        object.__setattr__(fig, "_cr_tema", nome)
+    except Exception:
+        pass
     return fig
 
 

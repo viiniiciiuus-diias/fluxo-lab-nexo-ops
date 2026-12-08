@@ -44,7 +44,8 @@ def test_fila_baixado_pendente_e_ignorado(banco):
         volta = fila.adicionar(conn, [{"numero": 353693}])
         sit_final = fila.situacao(conn, []).set_index("numero")["situacao"].to_dict()
         texto_guardado = conn.execute("SELECT * FROM fila_pedidos").fetchall()
-    assert sorted(r1["novos"]) == [342981, 353286, 353693] and r2 == {"novos": [], "ja_na_fila": [353693], "influencer": [], "reabertos": []}
+    assert sorted(r1["novos"]) == [342981, 353286, 353693] and r2 == {"novos": [], "ja_na_fila": [353693], "influencer": [], "reabertos": [],
+                                                                     "observacoes": []}
     assert df.set_index("numero")["situacao"].to_dict() == {
         353693: "pendente", 342981: "baixado", 353286: "baixado"}
     assert pend == [353693]
@@ -237,3 +238,33 @@ def test_ligar_robo_recusa_na_demonstracao(tmp_path, monkeypatch):
     with pytest.raises(PermissionError, match="demonstração"):
         fila.ligar_robo(tmp_path, tmp_path / "sinal.txt", abrir=lambda *a: abertos.append(a))
     assert abertos == [] and not (tmp_path / "sinal.txt").exists()
+
+
+def test_observacao_da_mensagem_de_liberacao(tmp_path):
+    """02/12 (usuário): o que vem entre parênteses depois do número é observação para o faturamento (não outro pedido)."""
+    import sqlite3
+    from dashboard.utils import fila_pedidos as f
+    a = f.extrair_pedidos("Pedido B2B liberado: 412344 (Obs faturamento: Cliente Suframa)")
+    assert [(p["numero"], p["observacao"]) for p in a] == [(412344, "Obs faturamento: Cliente Suframa")]
+    b = f.extrair_pedidos("Pedido B2B liberado: 410262 (complemento do pedido 411380, mandar no mesmo frete)")
+    assert [(p["numero"], p["observacao"]) for p in b] == [(410262, "complemento do pedido 411380, mandar no mesmo frete")]
+    c = f.extrair_pedidos("Pedido B2B liberado: 410032 (@Fulano Faturamento - Faturar somente na segunda, dia 07/12)")
+    assert c[0]["observacao"].endswith("Faturar somente na segunda, dia 07/12")
+    assert [p["observacao"] for p in f.extrair_pedidos("Pedido influencer liberado: 126154, 126164")] == [None, None]
+    assert f.extrair_pedidos("PEDIDO: 353693 / ORDEM: 004956\nNOSSO CARRO")[0]["observacao"] is None
+    assert f.extrair_pedidos("Pedido MKT liberado: 400002 (brinde evento)")[0]["tipo_envio"] == "MARKETING"
+
+    db = tmp_path / "fat.db"
+    conn = sqlite3.connect(db)
+    conn.execute("""CREATE TABLE fila_pedidos (id INTEGER PRIMARY KEY, numero INTEGER, ordem TEXT, tipo_envio TEXT,
+                    adicionado_em TEXT, origem TEXT, ignorado INTEGER DEFAULT 0, ignorado_em TEXT, tentativas INTEGER,
+                    ultima_tentativa TEXT, ultimo_erro TEXT, rebaixar_em TEXT)""")
+    conn.execute("INSERT INTO fila_pedidos (numero, adicionado_em) VALUES (1, 'x')")
+    conn.commit()
+    r = f.adicionar(conn, a + b)
+    assert r["observacoes"] == [412344, 410262] and r["novos"] == [412344, 410262]   # 411380 não entra na fila
+    assert (tmp_path / "backups").exists()                                         # backup antes da tabela nova
+    assert f.adicionar(conn, a)["observacoes"] == []                               # a mesma observação não duplica
+    assert f.observacoes(conn, [412344, 999]) == {412344: ["Obs faturamento: Cliente Suframa"]}
+    f.desfazer_observacao(conn, 412344, "Obs faturamento: Cliente Suframa")
+    assert f.observacoes(conn, [412344]) == {}

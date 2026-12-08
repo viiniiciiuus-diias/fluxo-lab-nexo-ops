@@ -64,10 +64,28 @@ MODELO_PASTA_CNAB = REDE_DEMO + "/{ano}/CONTAS A RECEBER/ARQUIVOS CNAB"
 
 
 def pasta_cnab(ano=None):
-    """Arquivos de remessa CNAB (Itaú, 000159.txt...). Só leitura."""
+    """Arquivos de remessa CNAB (Banco, 000159.txt...). Só leitura."""
     if os.environ.get("FATURAMENTO_CNAB"):
         return Path(os.environ["FATURAMENTO_CNAB"])
     return Path(MODELO_PASTA_CNAB.format(ano=ano or datetime.now().year))
+
+
+# Painel financeiro (02/12): planilhas do financeiro, SÓ LEITURA (o painel nunca grava nelas). CONTAS A RECEBER tem
+# TÍTULOS LIQUIDADOS, Entradas a vista BANCO e Pagamentos Via Link; COBRANÇA DIÁRIA tem um arquivo por mês.
+MODELO_PASTA_CONTAS_RECEBER = REDE_DEMO + "/{ano}/CONTAS A RECEBER"
+MODELO_PASTA_COBRANCA = REDE_DEMO + "/{ano}/COBRANÇA/COBRANÇA DIÁRIA"
+
+
+def pasta_contas_receber(ano=None):
+    if os.environ.get("FATURAMENTO_CONTAS_RECEBER"):
+        return Path(os.environ["FATURAMENTO_CONTAS_RECEBER"])
+    return Path(MODELO_PASTA_CONTAS_RECEBER.format(ano=ano or datetime.now().year))
+
+
+def pasta_cobranca(ano=None):
+    if os.environ.get("FATURAMENTO_COBRANCA"):
+        return Path(os.environ["FATURAMENTO_COBRANCA"])
+    return Path(MODELO_PASTA_COBRANCA.format(ano=ano or datetime.now().year))
 
 
 def pasta_pedidos(ano=None):

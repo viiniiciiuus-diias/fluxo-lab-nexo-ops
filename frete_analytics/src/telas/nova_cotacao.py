@@ -12,7 +12,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 
-from cotacao import config, historico, leitor_pedido, mensagem, mensagem_grupo, ocorrencias, registro, sugestoes, tabelas  # noqa: E402
+from cotacao import config, historico, leitor_pedido, mensagem, mensagem_grupo, ocorrencias, registro, separacao_faturamento, sugestoes, tabelas  # noqa: E402
 from utils.formato import brl  # noqa: E402
 from utils.acesso import REGISTRAR_COTACOES, esta_maquina, pode_gravar  # noqa: E402
 
@@ -29,7 +29,8 @@ def lembrete_descontos(transportadoras):
 
 
 st.caption(
-    "Cole a mensagem do grupo de expedição. O sistema localiza o PDF do pedido, "
+    "Use o botão \"🚚 Cotar\" do Faturar (caixas e volumes vêm da separação) ou cole a mensagem do grupo de "
+    "expedição. O sistema localiza o PDF do pedido, "
     "monta a mensagem de cotação e mostra as transportadoras que atendem o estado. "
     "Nada é enviado: você confere e copia. Depois de enviar, registre para quem pediu "
     "(e anote as respostas na página Cotacoes em aberto)."
@@ -115,19 +116,36 @@ with col_msg:
             st.session_state.pop("grupo_texto", None)
             st.rerun()
 
-grupo = mensagem_grupo.interpretar(texto_grupo) if texto_grupo.strip() else None
+# 30/11 (usuário): vindo do Faturar (/fretes/Cotacoes?aba=nova&pedido=N), sem mensagem colada, as caixas e os volumes
+# vêm da separação lançada pela logística (banco do faturamento, só leitura). Colar uma mensagem continua valendo e manda.
+pedido_link = str(st.query_params.get("pedido", "")) if st.query_params.get("aba") == "nova" else ""
+grupo_colado = mensagem_grupo.interpretar(texto_grupo) if texto_grupo.strip() else None
 
 with col_pdf:
     numero = st.number_input(
         "Número do pedido",
         min_value=0, step=1,
-        value=int(grupo["pedido"]) if grupo and grupo["pedido"] else 0,
+        value=int(grupo_colado["pedido"]) if grupo_colado and grupo_colado["pedido"]
+        else (int(pedido_link) if pedido_link.isdigit() else 0),
+        help="Pedido já liberado pela logística: só o número basta (caixas e volumes vêm da separação).",
     )
     upload = st.file_uploader("Ou envie o PDF do pedido", type=["pdf"])
 
+# 07/12 (usuário): só digitar o número do pedido também monta a mensagem, se a separação já foi lançada (sem colar).
+grupo, veio_da_separacao = separacao_faturamento.escolher_grupo(grupo_colado, numero)
+grupo_sep = grupo if veio_da_separacao else None
+
 if not grupo:
-    st.info("Cole a mensagem do grupo para começar.")
+    if numero:
+        st.info(f"O pedido {int(numero)} ainda não tem separação lançada (caixas e volumes). Cole a mensagem do grupo "
+                "ou peça para a logística lançar na página Separação de pedidos.")
+    else:
+        st.info("Digite o número do pedido (se a separação já foi lançada) ou cole a mensagem do grupo para começar.")
     st.stop()
+if grupo_sep is not None:
+    st.success(f"Pedido {grupo_sep['pedido']}: caixas e volumes da separação"
+               + (f" (conferido por {grupo_sep['separador']})" if grupo_sep.get("separador") else "")
+               + ". A mensagem abaixo já está pronta para copiar.")
 
 # ---------------------------------------------------------------- pedido
 arquivo = upload
@@ -197,6 +215,11 @@ try:
 except Exception:      # planilha fora do ar ou sem a aba: a tabela sai sem a previsão
     base_cot = None
 tabela = sugestoes.com_previsao(tabela, base_cot, pedido["uf"], grupo.get("total_volumes"))
+fixa = sugestoes.transportadora_fixa(pedido.get("nome_cliente"))
+if fixa:        # 03/12 (usuário): Exemplar só cota com a Mistral
+    tabela = sugestoes.so_a_transportadora(tabela, fixa)
+    st.info(f"Cliente {pedido.get('nome_cliente')}: a cotação é só com a **{fixa.title()}** "
+            "(regra do faturamento para este cliente).")
 st.dataframe(
     tabela, hide_index=True, width="stretch",
     column_config={
@@ -234,7 +257,8 @@ if not pode_gravar(REGISTRAR_COTACOES):
             "(ou usar o computador do faturamento).")
 else:
     nao_sugeridas = ("não atende", "fora da tabela", "Bloqueada")
-    opcoes = list(tabela["Transportadora"]) if not tabela.empty else list(config.TRANSPORTADORAS_ATIVAS)
+    opcoes = list(tabela["Transportadora"]) if not tabela.empty else (
+        [fixa] if fixa else list(config.TRANSPORTADORAS_ATIVAS))
     padrao = [t for t, sit in zip(tabela.get("Transportadora", []), tabela.get("Situação na tabela", []))
               if not str(sit).startswith(nao_sugeridas) and t not in ja_pedidas]
     with st.form(f"registrar_{pedido['numero_pedido']}"):

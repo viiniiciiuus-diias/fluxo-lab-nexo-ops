@@ -5,10 +5,11 @@ Sobe 4 programas escondidos e reinicia o que cair:
   - faturamento painel analise_faturamento   (127.0.0.1:8501, em /faturamento)
   - fretes      painel frete_analytics       (127.0.0.1:8502, em /fretes)
   - caddy       porta de entrada HTTPS da rede (443) -> os três acima
+  - avisos      notificação do Windows quando um pedido é liberado para faturar (27/11; sem porta)
 Os painéis só escutam 127.0.0.1: pela rede, só se chega pelo Caddy, com login.
 
 Roda com pythonw.exe (sem janela). Abre sozinho quando o Windows entra (atalho
-"CR Portal.vbs" na pasta Inicializar). Só uma cópia roda por vez.
+"Nexo Ops Portal.vbs" na pasta Inicializar). Só uma cópia roda por vez.
 Para parar: parar_portal.pyw. O que acontece fica em logs\\inicializador.log.
 """
 import ctypes
@@ -29,7 +30,7 @@ DADOS = RAIZ / "data"
 LOGS = RAIZ / "logs"
 SINAL_PARAR = DADOS / "parar.flag"
 CADDYFILE = DADOS / "Caddyfile"
-CERTIFICADO = RAIZ / "certificado" / "CR-Portal-raiz.crt"
+CERTIFICADO = RAIZ / "certificado" / "Portal-raiz.crt"
 SEM_JANELA = 0x08000000  # CREATE_NO_WINDOW
 
 LOGS.mkdir(exist_ok=True)
@@ -150,6 +151,9 @@ def programas():
         "fretes": painel("frete_analytics", "src/app.py", 8502, "fretes"),
         "caddy": {"cmd": [str(RAIZ / "bin" / "caddy.exe"), "run", "--config", str(CADDYFILE),
                           "--adapter", "caddyfile"], "cwd": RAIZ, "porta": 443},
+        # 27/11 (usuário): aviso do Windows de pedido liberado para faturar (analise_faturamento/scripts/avisar_liberados.py)
+        "avisos": {"cmd": [str(PROJETOS / "analise_faturamento" / "venv" / "Scripts" / "python.exe"), "-m",
+                           "scripts.avisar_liberados"], "cwd": PROJETOS / "analise_faturamento", "porta": None},
     }
 
 
@@ -227,14 +231,14 @@ def main():
     log("inicializador: começando")
     escrever_caddyfile()
     todos = {n: Processo(n, d) for n, d in programas().items()}
-    ocupadas = [f"{n} ({p.d['porta']})" for n, p in todos.items() if porta_em_uso(p.d["porta"])]
+    ocupadas = [f"{n} ({p.d['porta']})" for n, p in todos.items() if p.d["porta"] and porta_em_uso(p.d["porta"])]
     if ocupadas:
         log(f"portas já em uso: {', '.join(ocupadas)}")
         aviso("Não foi possível iniciar o Portal Nexo Ops: já tem programa usando a porta de "
               + ", ".join(ocupadas) + ".\n\nFeche as janelas antigas dos painéis (Nexo Ops - Dashboard..., "
               "Nexo Ops - Frete Analytics...) e abra o portal de novo.")
         return
-    for nome in ("portal", "faturamento", "fretes", "caddy"):
+    for nome in ("portal", "faturamento", "fretes", "caddy", "avisos"):
         todos[nome].iniciar()
     estado = {n: p.proc.pid for n, p in todos.items()}
     (DADOS / "estado.json").write_text(json.dumps({"inicio": datetime.now().isoformat(timespec="seconds"),

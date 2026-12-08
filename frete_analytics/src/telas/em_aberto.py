@@ -33,13 +33,15 @@ if not pode_gravar:
 with registro.conectar() as conn:
     todas = registro.cotacoes(conn)
     atrasadas = registro.sem_resposta(conn)
+    JUNTAS = registro.juntas(conn)          # 01/12: {pedido juntado: principal}
 _atrasados = {int(r["pedido"]) for r in atrasadas}     # ⏰ no título da cotação
 
 if st.session_state.get("cot_msg"):
     st.success(st.session_state.pop("cot_msg"))
 
 canceladas = [c for c in todas if c.get("cancelada_em")]
-todas = [c for c in todas if not c.get("cancelada_em")]
+# 01/12 (usuário): pedido juntado a outra cotação sai das listas (aparece dentro da principal)
+todas = [c for c in todas if not c.get("cancelada_em") and int(c["pedido"]) not in JUNTAS]
 aguardando = [c for c in todas if (c["aguardando"] or 0) > 0]
 respondidas = [c for c in todas if (c["aguardando"] or 0) == 0]
 
@@ -251,12 +253,47 @@ def _quem_usa():
 
 
 @st.fragment       # 13/11 (velocidade): mexer numa cotação não refaz a página inteira
+def juntar_pedidos(pedido, juntos):
+    """01/12 (usuário: "juntar duas cotações: a do 406260 com o pedido 409984, entregues juntos, valor proporcional
+    à nota"). O pedido juntado sai das listas e, na planilha, o frete desta cotação é dividido pelo valor das NFs."""
+    if juntos:
+        st.info(f"🔗 Entregue junto com o(s) pedido(s) {', '.join(map(str, juntos))}: na planilha de fretes, o frete "
+                "desta cotação é dividido entre as NFs pelo valor de cada nota (quando todas tiverem NF).")
+    if not pode_gravar:
+        return
+    with st.popover("🔗 Juntar outro pedido a esta cotação (entregue junto)"):
+        st.caption("O outro pedido sai das listas de cotação (não espera mais resposta). Na planilha de fretes, o "
+                   "frete escolhido aqui é dividido entre as NFs dos pedidos pelo valor de cada nota.")
+        outro = st.text_input("Número do outro pedido", key=f"jun_{pedido}", max_chars=10, placeholder="ex.: 409984")
+        motivo = st.text_input("Motivo (opcional)", key=f"jun_mot_{pedido}", placeholder="ex.: mesmo cliente, mesma entrega")
+        if st.button("Juntar", key=f"jun_btn_{pedido}", type="primary", disabled=not outro.strip().isdigit()):
+            try:
+                with registro.conectar() as conn:
+                    registro.juntar_cotacao(conn, pedido, int(outro.strip()), motivo, _quem_usa())
+                st.session_state["cot_msg"] = f"Pedido {outro.strip()} juntado à cotação do pedido {pedido}."
+                st.rerun()
+            except ValueError as erro:
+                st.error(str(erro))
+        if juntos:
+            st.divider()
+            tirar = st.selectbox("Juntou errado? Separar o pedido", [None] + juntos, key=f"jun_des_{pedido}")
+            if tirar and st.button("Separar", key=f"jun_des_btn_{pedido}"):
+                with registro.conectar() as conn:
+                    registro.desfazer_juntada(conn, tirar)
+                st.session_state["cot_msg"] = f"Pedido {tirar} separado da cotação do pedido {pedido}."
+                st.rerun()
+
+
 def editor(cot, aberto):
     pedido = cot["pedido"]
     cliente = NOMES.get(int(pedido)) or "cliente ?"
     titulo = ("⏰ " if int(pedido) in _atrasados else "") + (f"Pedido {pedido} · {cliente} · {cot['cidade'] or ''}/{cot['uf'] or ''} · {cot['volumes'] or '?'} vol · "
               f"{cot['responderam'] or 0} de {cot['pedidas']} responderam")
+    juntos = sorted(p_ for p_, pr in JUNTAS.items() if pr == int(pedido))
+    if juntos:
+        titulo += " · 🔗 junto: " + ", ".join(map(str, juntos))
     with st.expander(titulo, expanded=aberto):
+        juntar_pedidos(pedido, juntos)
         with registro.conectar() as conn:
             props = registro.propostas(conn, pedido)
         lembrete_descontos([p["transportadora"] for p in props])
@@ -364,6 +401,10 @@ def corrigir_valor(cot):
 
 if busca.strip():
     aberta = next((c for c in todas if str(c["pedido"]) == busca.strip()), None)
+    if aberta is None and busca.strip().isdigit() and int(busca.strip()) in JUNTAS:   # 01/12: pedido juntado
+        _pr = JUNTAS[int(busca.strip())]
+        aberta = next((c for c in todas if int(c["pedido"]) == _pr), None)
+        st.caption(f"O pedido {busca.strip()} está junto à cotação do pedido {_pr}.")
     if aberta is None and busca.strip().isdigit():          # 26/11: talvez seja o número da NF
         try:
             from cotacao import atualizador as _atu_nf
@@ -372,7 +413,7 @@ if busca.strip():
         except Exception:      # banco do faturamento fora: só a busca pelo pedido
             _ped, _origem = None, None
         if _ped is not None:
-            aberta = next((c for c in todas if int(c["pedido"]) == int(_ped)), None)
+            aberta = next((c for c in todas if int(c["pedido"]) == JUNTAS.get(int(_ped), int(_ped))), None)
             st.caption(f"NF {busca.strip()} = pedido {_ped} ({_origem})."
                        + ("" if aberta else " Esse pedido não tem cotação registrada."))
     if aberta:
@@ -414,6 +455,9 @@ if respondidas:
                 titulo = (f"Pedido {ped} · {NOMES.get(ped) or 'cliente ?'} · {r.cidade or ''}/{r.uf or ''} · "
                           f"{vols.get(ped) or '?'} vol · cotada em {r.cotada_em:%d/%m} ({r.dias} dia(s)) · "
                           f"{r.responderam} de {r.pedidas} responderam")
+                _jj = sorted(p_ for p_, pr in JUNTAS.items() if pr == ped)      # 01/12: pedidos juntos
+                if _jj:
+                    titulo += " · 🔗 junto: " + ", ".join(map(str, _jj))
                 with st.expander(titulo, expanded=False):
                     resp = sorted([p for p in _todas[ped] if p["situacao"] == registro.RESPONDEU],
                                   key=lambda p: p["valor"])

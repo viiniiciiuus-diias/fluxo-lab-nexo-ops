@@ -481,6 +481,19 @@ def main(argv=None):
         print(exc)
         return 0
 
+    # 07/12 (usuário): arquivo do banco de títulos liquidados -> TÍTULOS LIQUIDADOS, no mesmo ciclo de 5 min. Falha
+    # aqui não muda o resultado da importação (tem log e registro próprios: logs/liquidados_banco.log, financeiro.db).
+    # Desligada pelo usuário em 07/12 (liquidados_banco.AUTOMATICO_LIGADO = False): não lê nem grava nada.
+    if args.origem == "agendador" and not args.simular:
+        try:
+            from dashboard.utils.liquidados_banco import AUTOMATICO_LIGADO
+            if AUTOMATICO_LIGADO:
+                from scripts.liquidados_banco import executar as liquidados_do_banco
+                liquidados_do_banco()
+        except Exception as exc:  # noqa: BLE001
+            _escrever_log(json.dumps({"em": now_iso(), "liquidados_banco": f"{type(exc).__name__}: {exc}"},
+                                     ensure_ascii=False))
+
     print("SIMULAÇÃO (banco real não alterado)" if args.simular else "IMPORTAÇÃO")
     for chave in ("situacao", "arquivos_vistos", "arquivos_novos", "notas_novas", "eventos_novos",
                   "inutilizacoes_novas", "pedidos_novos", "cce_novas", "ignorados", "erros", "excel",

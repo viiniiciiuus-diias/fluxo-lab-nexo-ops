@@ -158,10 +158,22 @@ def _datas_brasileiras(fig):
             fig.update_layout({nome: ajuste})
 
 
+def marcar_tema(fig, nome):
+    """03/12 (velocidade): anota no gráfico o tema já aplicado, para não aplicar de novo (cada aplicação do tema custa
+    ~60 ms no Plotly; a página principal aplicava duas vezes em cada gráfico, ~1,3 s por clique)."""
+    try:
+        object.__setattr__(fig, "_cr_tema", nome)
+    except Exception:
+        pass
+
+
 def _com_tema(fig):
     try:
         if fig is not None and hasattr(fig, "update_layout"):
-            fig.update_layout(template=template())
+            nome = template()
+            if getattr(fig, "_cr_tema", None) != nome:      # aplicar_tema já pôs este tema: pula
+                fig.update_layout(template=nome)
+                marcar_tema(fig, nome)
             _datas_brasileiras(fig)
     except Exception:
         pass

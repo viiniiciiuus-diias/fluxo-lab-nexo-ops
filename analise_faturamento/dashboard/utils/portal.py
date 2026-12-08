@@ -60,7 +60,7 @@ def _preparar_demonstracao():
 _preparar_demonstracao()
 
 APP = "faturamento"
-ROTULOS = {'inicio': 'Início', 'Vendas': 'Vendas', 'Transferencias': 'Transferências', 'Bonificacoes': 'Bonificações', 'CFOPs': 'CFOPs', 'Regioes': 'Regiões', 'Fretes': 'Fretes', 'Relatorios': 'Relatórios', 'Saude_dos_Dados': 'Saúde dos dados', 'Fila_de_Pedidos': 'Fila de pedidos', 'Fitora': 'Fitora', 'Resumo_do_dia': 'Resumo do dia', 'Exportacao': 'Exportação', 'Separacao_de_Pedidos': 'Separação de pedidos', 'Consulta_de_Pedido': 'Consulta de pedido', 'Faturar': 'Faturar'}
+ROTULOS = {'inicio': 'Início', 'Vendas': 'Vendas', 'Transferencias': 'Transferências', 'Bonificacoes': 'Bonificações', 'CFOPs': 'CFOPs', 'Regioes': 'Regiões', 'Fretes': 'Fretes', 'Relatorios': 'Relatórios', 'Saude_dos_Dados': 'Saúde dos dados', 'Fila_de_Pedidos': 'Fila de pedidos', 'Fitora': 'Fitora', 'Resumo_do_dia': 'Resumo do dia', 'Exportacao': 'Exportação', 'Separacao_de_Pedidos': 'Separação de pedidos', 'Consulta_de_Pedido': 'Consulta de pedido', 'Faturar': 'Faturar', 'Devolucoes': 'Devoluções'}
 PORTAL = os.environ.get("CR_PORTAL_INTERNO", "http://127.0.0.1:8500")
 COOKIE = "__Host-cr_sessao"
 _PASTA_PAGINAS = Path(__file__).resolve().parents[1] / "pages"
@@ -110,6 +110,26 @@ def pode(permissao):
     return bool(dados) and permissao in dados.get("permissoes", [])
 
 
+# 03/12 (usuário): sub-liberação por aba ("o financeiro vê o CNAB x boletos, mas não precisa ver Fora da aba Fretes").
+# Permissão de aba = "<app>/<página>#<chave>" (lista em portal/servidor/config.py, ABAS_DAS_PAGINAS: MUDAR NOS DOIS).
+# Regra para ninguém perder acesso: se nenhuma aba deste grupo está marcada para a pessoa, ela vê todas; marcando
+# alguma, vê só as marcadas. Isso decide o que aparece na tela; quem não deve ver nada não deve ter a página.
+def abas_liberadas(pagina, abas):
+    """[(chave, rótulo)] das abas que o usuário vê, na mesma ordem."""
+    abas = list(abas)
+    if not login_ligado():
+        return abas
+    permissoes = set((usuario() or {}).get("permissoes", []))
+    marcadas = [(c, r) for c, r in abas if f"{APP}/{pagina}#{c}" in permissoes]
+    return marcadas or abas
+
+
+def abas_da_pagina(pagina, abas, **kwargs):
+    """`st.tabs` só com as abas liberadas: {chave: aba}. Uso: `if "cnab" in abas: with abas["cnab"]: ...`."""
+    visiveis = abas_liberadas(pagina, abas)
+    return dict(zip([c for c, _ in visiveis], st.tabs([r for _, r in visiveis], **kwargs)))
+
+
 def _link(texto, destino):
     st.markdown(f'<a href="{destino}" target="_self">{texto}</a>', unsafe_allow_html=True)
 
@@ -135,7 +155,7 @@ def _menu_so_deste_painel(permissoes):
     return [{"grupo": "Páginas", "itens": itens}]
 
 
-def menu_lateral(dados, pagina_atual=None):
+def menu_lateral(dados, pagina_atual=None, portal="/"):
     """Menu lateral com TODAS as páginas liberadas, dos dois painéis, por grupo (23/11).
 
     O catálogo vem do portal (campo "menu" de /interno/sessao). Página deste painel:
@@ -150,7 +170,7 @@ def menu_lateral(dados, pagina_atual=None):
         with st.container(key="cr_menu"):
             st.html(f'<div class="cr-quem"><b>{html.escape(str(dados.get("nome", "")))}</b>'
                     f'<span>{html.escape(str(dados.get("perfil", "")))}</span></div>'
-                    + _item("Início do portal", "/"))
+                    + _item("Início do portal", portal))
             for grupo in menu:
                 itens = grupo.get("itens", [])
                 aqui = any(i["app"] == APP and i["pagina"] == pagina_atual for i in itens)
@@ -159,10 +179,13 @@ def menu_lateral(dados, pagina_atual=None):
                         if i["app"] == APP and i["pagina"] == pagina_atual:
                             st.html(f'<span class="cr-link ativo" aria-current="page">{html.escape(i["titulo"])}</span>')
                         elif i["app"] == APP and i["pagina"] in caminhos:
-                            st.page_link(caminhos[i["pagina"]], label=i["titulo"])
+                            try:
+                                st.page_link(caminhos[i["pagina"]], label=i["titulo"])
+                            except Exception:    # página aberta sozinha (teste de fumaça): link comum
+                                st.html(_item(i["titulo"], i["url"]))
                         else:
                             st.html(_item(i["titulo"], i["url"]))
-            st.html(_item("Sair", "/sair", "cr-sair"))
+            st.html(_item("Sair", portal.rstrip("/") + "/sair", "cr-sair"))
         from utils.visual import seletor_tema      # 25/11: tema claro/escuro
         seletor_tema()
         st.divider()
@@ -180,10 +203,42 @@ def aviso_demonstracao():
                 f" · [Sobre o projeto]({vitrine})")
 
 
+# Portfólio: sem login, o menu lateral é o MESMO do sistema real (grupos e nomes do portal), lido de demo/menu_demo.json
+# (gerado de portal/servidor/config.py por demo/gerar_menu.py). Página deste painel: st.page_link; do outro painel e do
+# portal: endereço da demonstração (CR_URL_FATURAMENTO, CR_URL_FRETES, CR_URL_PORTAL; padrão: a demo publicada).
+_ARQ_MENU_DEMO = Path(__file__).resolve().parents[3] / "demo" / "menu_demo.json"
+_URLS_DEMO = {"faturamento": ("CR_URL_FATURAMENTO", "https://nexo-ops-faturamento.streamlit.app/"),
+              "fretes": ("CR_URL_FRETES", "https://nexo-ops-fretes.streamlit.app/")}
+
+
+def _url_portal_demo():
+    return os.environ.get("CR_URL_PORTAL") or "https://portal-nexo-ops.onrender.com/"
+
+
+def menu_demonstracao(pagina):
+    """Menu lateral agrupado na demonstração (CR_DEMO=1, sem login). Sem o arquivo, fica o menu padrão do Streamlit."""
+    try:
+        grupos = json.loads(_ARQ_MENU_DEMO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    for grupo in grupos:
+        for i in grupo["itens"]:
+            if i["app"] in _URLS_DEMO:
+                var, padrao = _URLS_DEMO[i["app"]]
+                base = (os.environ.get(var) or padrao).rstrip("/") + "/"
+                i["url"] = base if i["pagina"] == "inicio" else base + i["pagina"]
+            else:
+                i["url"] = _url_portal_demo().rstrip("/") + i.get("url", "/")
+    menu_lateral({"nome": "Visitante", "perfil": "Demonstração (dados fictícios)", "menu": grupos}, pagina,
+                 portal=_url_portal_demo())
+
+
 def exigir_acesso(arquivo):
     """Chamar no começo de cada página. Sem login válido ou sem permissão, para aqui."""
     aplicar_visual()  # visual Nexo Ops (CSS, logo, tema dos gráficos), com ou sem login
     if not login_ligado():
+        if os.environ.get("CR_DEMO") == "1":
+            menu_demonstracao(id_da_pagina(arquivo))
         aviso_demonstracao()
         return None
     pagina = id_da_pagina(arquivo)

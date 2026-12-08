@@ -1,13 +1,13 @@
 """Conferência CNAB x boletos (pedido do usuário, 06/11).
 
 Todo dia seguinte ao faturamento o usuário gera o arquivo de REMESSA de
-cobrança (Itaú, CNAB 400) na pasta CONTAS A RECEBER\\ARQUIVOS CNAB
+cobrança (Banco, CNAB 400) na pasta CONTAS A RECEBER\\ARQUIVOS CNAB
 (`000159.txt`...). Aqui o arquivo é só LIDO e conferido contra:
 - as notas que deveriam ter boleto (forma de pagamento boleto + parcelas no
   XML, sem condição que dispense; mesma regra do indicador de boletos);
 - os boletos impressos na pasta CONTAS A RECEBER\\BOLETOS.
 
-Layout Itaú CNAB 400 (remessa), conferido no arquivo real de 06/11:
+Layout Banco CNAB 400 (remessa), conferido no arquivo real de 06/11:
 - header (tipo 0): posições 95-100 = data de geração DDMMAA;
 - detalhe (tipo 1): 111-120 = nº do documento (NF com 9 dígitos + 1 dígito),
   121-126 = vencimento DDMMAA, 127-139 = valor (centavos), 151-156 = emissão.

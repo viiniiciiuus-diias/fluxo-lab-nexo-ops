@@ -211,7 +211,7 @@ def test_sessao_para_os_paineis_e_registro_da_pagina(cliente, app):
     assert dados["permitido"] and dados["login"] == "chefe" and "alterar_dados" in dados["permissoes"]
     # 23/11: menu lateral dos painéis com as páginas dos DOIS painéis, por grupo
     grupos = [g["grupo"] for g in dados["menu"]]
-    assert grupos == ["Faturamento", "Controle", "Fitora", "Fretes", "Estoque"]   # 26/11: Estoque (portal)
+    assert grupos == ["Faturamento", "Controle", "Fitora", "Fretes", "Financeiro", "Estoque"]   # 26/11: Estoque (portal); 02/12: Financeiro
     urls = [i["url"] for g in dados["menu"] for i in g["itens"]]
     assert "/faturamento/Vendas" in urls and "/fretes/Cotacoes" in urls and "/fretes/" in urls
     cliente.post("/interno/sessao", base_url=f"https://{HOST}", json={"token": token, "app": "faturamento", "pagina": "Vendas"})  # rerun

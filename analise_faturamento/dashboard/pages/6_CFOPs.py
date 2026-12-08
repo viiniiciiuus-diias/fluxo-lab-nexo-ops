@@ -5,6 +5,7 @@ from utils.recarga import recarregar_modulos_alterados
 recarregar_modulos_alterados()  # usa o código novo sem precisar reabrir o dashboard
 from utils.portal import exigir_acesso  # noqa: E402
 exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
+st.set_page_config(page_title="CFOPs", page_icon="🧾", layout="wide")  # 01/12: sem isto a página ficava "colada nas laterais"
 
 from utils.auth import require_login
 from utils.data_loader import carregar_dados
@@ -63,13 +64,18 @@ with col4:
 
 max_cfops = int(min(30, max(1, len(cfops))))
 default_cfops = int(min(15, max_cfops))
-top_n = st.slider(
-    "Quantidade de CFOPs no gráfico",
-    min_value=5 if max_cfops >= 5 else 1,
-    max_value=max_cfops,
-    value=default_cfops,
-    step=1,
-)
+# 03/12: com 5 CFOPs ou menos o controle teria mínimo = máximo, e o Streamlit dá erro ("min_value e max_value iguais");
+# nesse caso o gráfico mostra todos, sem o controle.
+if max_cfops <= 5:
+    top_n = max_cfops
+else:
+    top_n = st.slider(
+        "Quantidade de CFOPs no gráfico",
+        min_value=5,
+        max_value=max_cfops,
+        value=default_cfops,
+        step=1,
+    )
 top_cfops = cfops.head(top_n).sort_values("valor_liquido", ascending=True).copy()
 top_cfops["cfop_label"] = top_cfops["cfop"].astype(str)
 

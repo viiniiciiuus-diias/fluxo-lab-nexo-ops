@@ -17,6 +17,7 @@ import importlib
 import os
 import sys
 import time
+import types
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]           # pasta src do projeto
@@ -36,6 +37,8 @@ def _do_projeto(modulo, nome=None):
 
 
 def _caminho_do_projeto(modulo):
+    if getattr(modulo, "__name__", None) == "__main__":   # o programa que sobe o painel (01/12: não recarrega)
+        return None
     arquivo = getattr(modulo, "__file__", None)
     if not arquivo:
         return None
@@ -47,12 +50,44 @@ def _caminho_do_projeto(modulo):
     return caminho
 
 
+def _religar_pacotes():
+    """01/12 (AttributeError na página Vendedores: "module 'utils.vendedores' has no attribute 'analise_clientes'").
+    O Streamlit, quando um arquivo muda, tira módulos de `sys.modules` por conta própria. O pacote (ex.: `utils`) pode
+    continuar com o ATRIBUTO apontando para o módulo antigo, e `from utils import vendedores` devolve esse antigo (o
+    import olha o atributo do pacote antes de `sys.modules`). Aqui cada atributo de pacote do projeto passa a apontar para
+    o módulo que está em `sys.modules` agora; se o módulo saiu de lá, o atributo sai também e o próximo import lê o
+    arquivo de novo."""
+    for nome_pacote, pacote in list(sys.modules.items()):
+        if not hasattr(pacote, "__path__") or _do_projeto(pacote, nome_pacote) is None:
+            continue
+        for attr, valor in list(vars(pacote).items()):
+            if not isinstance(valor, types.ModuleType):
+                continue
+            nome = f"{nome_pacote}.{attr}"
+            if getattr(valor, "__name__", None) != nome:
+                continue
+            atual = sys.modules.get(nome)
+            if atual is None:
+                try:
+                    delattr(pacote, attr)
+                except AttributeError:
+                    pass
+            elif atual is not valor:
+                setattr(pacote, attr, atual)
+
+
+def _anotar_falha(nome, erro):
+    """Módulo que não recarregou: antes era engolido em silêncio (01/12). Vai para o log do painel (stderr)."""
+    print(f"[recarga] {nome} não recarregou: {type(erro).__name__}: {erro}", file=sys.stderr, flush=True)
+
+
 def recarregar_modulos_alterados():
     """Devolve os nomes dos módulos recarregados (lista vazia se nada mudou)."""
     # Primeira chamada neste processo: não dá para saber quando os módulos já
     # carregados foram lidos (ex.: dashboard aberto antes da atualização), então
     # recarrega todos uma vez. Depois disso, só o que mudar no disco.
     primeira_vez = not _CARREGADO_EM
+    _religar_pacotes()
     inicio = time.time()
     projeto = []
     for nome, modulo in list(sys.modules.items()):
@@ -82,6 +117,7 @@ def recarregar_modulos_alterados():
             importlib.reload(modulo)
             _CARREGADO_EM[nome] = mtime
             recarregados.append(nome)
-        except Exception:  # um módulo que não recarrega não pode derrubar a página
-            pass
+        except Exception as erro:  # um módulo que não recarrega não pode derrubar a página
+            _anotar_falha(nome, erro)
+    _religar_pacotes()
     return recarregados

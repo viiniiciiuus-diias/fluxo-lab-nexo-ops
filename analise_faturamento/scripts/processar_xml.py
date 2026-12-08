@@ -194,6 +194,14 @@ def parse_pagamento(root):
     }
 
 
+def parse_duplicatas(root):
+    """Parcelas da cobrança (<cobr><dup>): [{'n_dup', 'vencimento', 'valor'}] na ordem do XML (banco v17, 02/12:
+    painel financeiro). O boleto cobra a duplicata, não o vNF (nota com bonificado: vNF > soma das parcelas)."""
+    return [{"n_dup": safe_text(d.find("nfe:nDup", NS)), "vencimento": safe_text(d.find("nfe:dVenc", NS)),
+             "valor": safe_float(d.find("nfe:vDup", NS))}
+            for d in root.findall(".//nfe:cobr/nfe:dup", NS)]
+
+
 def parse_transporte(transp):
     """Grupo <transp>: modalidade do frete (0 = CIF/remetente, 1 = FOB/destinatário,
     9 = sem frete...), CNPJ da transportadora e volumes (soma dos <vol>)."""
@@ -364,6 +372,7 @@ def parse_xml_bytes(xml_bytes, filename="", canceladas=None):
         "transporte": transporte,
         "itens": itens,
         "impostos": impostos,
+        "duplicatas": parse_duplicatas(root),
     }
 
 
@@ -495,6 +504,8 @@ def _gravar_nfe(conn, parsed):
          transporte.get("peso_bruto"), transporte.get("peso_liquido")),
     )
 
+    gravar_duplicatas(conn, nota_id, parsed.get("duplicatas") or [])
+
     cliente = parsed["cliente"]
     if cliente["documento"]:
         conn.execute(
@@ -568,9 +579,35 @@ def completar_frete(conn, parsed):
     return n1 + n2
 
 
+def _tem_duplicatas(conn):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'duplicatas'").fetchone() is not None
+
+
+def gravar_duplicatas(conn, nota_id, duplicatas):
+    """Regrava as parcelas da nota (como itens e impostos: a nota regravada traz o XML inteiro de novo).
+    Banco anterior à v17 (sem a tabela): não faz nada."""
+    if not _tem_duplicatas(conn):
+        return 0
+    conn.execute("DELETE FROM duplicatas WHERE nota_id = ?", (nota_id,))
+    conn.executemany(
+        "INSERT INTO duplicatas (nota_id, posicao, n_dup, vencimento, valor) VALUES (?, ?, ?, ?, ?)",
+        [(nota_id, i, d["n_dup"] or None, d["vencimento"] or None, d["valor"]) for i, d in enumerate(duplicatas, 1)])
+    return len(duplicatas)
+
+
+def completar_duplicatas(conn, parsed):
+    """Nota que já está no banco sem as parcelas gravadas (anterior à v17): grava. Já gravadas: não mexe."""
+    if not _tem_duplicatas(conn) or not parsed.get("duplicatas"):
+        return 0
+    linha = conn.execute("SELECT id FROM notas WHERE chave_nfe = ?", (parsed["nota"]["chave_nfe"],)).fetchone()
+    if linha is None or conn.execute("SELECT 1 FROM duplicatas WHERE nota_id = ?", (linha[0],)).fetchone():
+        return 0
+    return 1 if gravar_duplicatas(conn, linha[0], parsed["duplicatas"]) else 0
+
+
 def completar_campos(conn, parsed):
     """Tudo o que versões novas do banco acrescentaram, só onde está vazio."""
-    return completar_protocolo(conn, parsed["nota"]) + completar_frete(conn, parsed)
+    return completar_protocolo(conn, parsed["nota"]) + completar_frete(conn, parsed) + completar_duplicatas(conn, parsed)
 
 
 def aplicar_cancelamento(chave_nfe, conn=None):

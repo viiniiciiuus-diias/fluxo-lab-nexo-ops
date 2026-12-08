@@ -8,6 +8,7 @@ dentro delas.
 Classificação da nota pelos CFOPs dos itens:
 - venda: algum item 5101/5102/5405/6101/6102/6108/6403/6405 (510x, 610x, 540x, 640x);
 - bonificação: itens 5910/6910 e nenhum de venda;
+- transferência: itens 5151/5152/6151/6152 e nenhum de venda (03/12; não é faturamento);
 - outros: o resto.
 Influencer: "INFLUENCER" nas informações complementares (ex.: "FITORA
 MARKETING - <NOME> INFLUENCER"), visto em 47 notas no levantamento de 10/11.
@@ -35,7 +36,12 @@ RFL_RAIZ = "41555666"
 # 24/11 (usuário, depois): "não precisamos distinguir marketing de influencer": uma classe só. O que já foi
 # gravado como "influencer" ou "marketing" é lido como MKT.
 MKT = "marketing/influencer"
-CLASSES = {MKT: "Marketing/Influencer", "cliente": "Cliente"}
+# 03/12 (usuário, edição dele na produção): classe "transferencia" (ex.: NF 34600, CFOP 5151, transferência de produção
+# para a Nexo Ops). Transferência não é venda: não entra no faturamento nem conta como cliente.
+TRANSF = "transferencia"
+CLASSES = {MKT: "Marketing/Influencer", "cliente": "Cliente", TRANSF: "Transferencia"}
+# CFOP de transferência entre estabelecimentos da mesma empresa: nota só com eles já vem marcada como transferência
+CFOPS_TRANSF = ("5151", "5152", "6151", "6152")
 _ANTIGAS = {"influencer": MKT, "marketing": MKT}
 A_CLASSIFICAR = "a classificar"
 
@@ -113,6 +119,9 @@ def preparar(notas, itens, classes=None):
     notas["influencer"] = notas["influencer"].astype(object)
     notas["classe"] = manual.where(manual.notna(), None).astype(object)
     notas.loc[notas["classe"].isna() & notas["influencer"].notna(), "classe"] = MKT
+    transf = notas["chave"].isin(itens.loc[itens["cfop"].fillna("").astype(str).isin(CFOPS_TRANSF), "chave"])
+    so_transf = transf & ~notas["chave"].isin(itens.loc[~itens["cfop"].fillna("").astype(str).isin(CFOPS_TRANSF), "chave"])
+    notas.loc[notas["classe"].isna() & so_transf, "classe"] = TRANSF
     notas.loc[notas["classe"].isna() & rfl, "classe"] = "cliente"
     notas["classe_manual"] = manual.notna()
     notas["classe"] = notas["classe"].fillna(A_CLASSIFICAR).replace(_ANTIGAS)
@@ -133,6 +142,8 @@ def preparar(notas, itens, classes=None):
     notas["tipo"] = "outros"
     notas.loc[notas["tem_bonif"] & ~notas["tem_venda"], "tipo"] = "bonificação"
     notas.loc[notas["tem_venda"], "tipo"] = "venda"
+    notas.loc[notas["tipo"].eq("outros") & notas["chave"].isin(
+        itens.loc[itens["cfop"].isin(CFOPS_TRANSF), "chave"]), "tipo"] = "transferência"
     # o que é cobrado: venda menos a bonificação que vem dentro dela
     notas["valor_cobrado"] = 0.0
     venda = notas["tipo"] == "venda"
@@ -169,12 +180,14 @@ def resumo(notas):
         "notas_mkt": int(notas["classe"].eq(MKT).sum()),
         "destinatarios_mkt": int(notas.loc[notas["classe"].eq(MKT), "influencer"].dropna().nunique()),
         "valor_mkt": float(notas.loc[notas["classe"].eq(MKT), "valor_total"].sum()),
+        "notas_transf": int(notas["classe"].eq(TRANSF).sum()),
+        "valor_transf": float(notas.loc[notas["classe"].eq(TRANSF), "valor_total"].sum()),
         "itens_incompletos": int((notas["itens_ok"] == 0).sum()),
     }
 
 
 def _cli(venda):
-    return venda[venda["classe"].ne(MKT)] if "classe" in venda else venda
+    return venda[~venda["classe"].isin([MKT, TRANSF])] if "classe" in venda else venda
 
 
 def nao_rfl(notas):

@@ -13,6 +13,7 @@ from utils.auth import require_login
 from utils.data_loader import carregar_dados, carregar_fretes
 from utils.filters import manter_validos, restaurar_estado, salvar_estado
 from utils.ui import inject_card_css, metric_card, page_header
+from utils.portal import abas_liberadas, pode  # noqa: E402
 
 
 st.set_page_config(
@@ -87,6 +88,24 @@ opcoes_tipo = ["Vendas / Faturamento"]
 if fretes is not None:
     opcoes_tipo += ["Fretes", "Completo (Vendas + Fretes)"]
 opcoes_tipo += ["Logística"]     # 26/11 (usuário): separação, liberação, entregas, motoristas, canhotos e fretes
+opcoes_tipo += ["Vendedores"]    # 27/11 (usuário): faturamento por vendedor, clientes, carteira parada
+import importlib.util as _ilu    # 03/12: a opção só aparece quando o módulo do relatório Financeiro já está instalado
+if pode("faturamento/Financeiro") and _ilu.find_spec("utils.relatorio_financeiro") is not None:
+    # 02/12 (usuário): só quem vê o painel Financeiro (o perfil Faturamento não)
+    opcoes_tipo += ["Financeiro"]    # boletos a vencer, vencidos, recebido, à vista/link a conferir
+
+if pode("faturamento/Fitora"):
+    opcoes_tipo += ["Fitora"]      # 03/12 (usuário): relatório à parte da filial (lojas, influencers, tudo faturado)
+
+# 04/12 (usuário): o perfil escolhe quais relatórios vê (portal: "faturamento/Relatorios#<chave>"; sem nenhum marcado = todos).
+# Compara com a lista completa ANTES de tirar os indisponíveis: quem só tem um relatório que não pode abrir não vê os outros.
+CHAVES_TIPO = {"Vendas / Faturamento": "vendas", "Fretes": "fretes", "Completo (Vendas + Fretes)": "completo",
+               "Logística": "logistica", "Vendedores": "vendedores", "Financeiro": "financeiro", "Fitora": "fitora"}
+_liberados = {c for c, _ in abas_liberadas("Relatorios", [(c, t) for t, c in CHAVES_TIPO.items()])}
+opcoes_tipo = [t for t in opcoes_tipo if CHAVES_TIPO[t] in _liberados]
+if not opcoes_tipo:
+    st.info("Nenhum relatório liberado para o seu perfil. Peça ao administrador (portal, tela Perfis).")
+    st.stop()
 
 st.html('<div class="section-label">CONFIGURAÇÃO</div>')
 
@@ -148,6 +167,9 @@ if inicio > fim:
 quer_vendas = tipo in ("Vendas / Faturamento", "Completo (Vendas + Fretes)")
 quer_fretes = tipo in ("Fretes", "Completo (Vendas + Fretes)")
 quer_logistica = tipo == "Logística"
+quer_vendedores = tipo == "Vendedores"
+quer_financeiro = tipo == "Financeiro"
+quer_fitora = tipo == "Fitora"
 
 ufs_v, clientes_v, regioes_f, ufs_f, transp_f = [], [], [], [], []
 with st.expander("Filtros adicionais (opcional)"):
@@ -190,7 +212,22 @@ _persistir()
 relatorios = []
 
 if quer_vendas:
-    relatorios.append(rel.montar_vendas(notas, itens, inicio, fim, ufs_v or None, clientes_v or None))
+    # 03/12 (usuário): condição de pagamento de cada NF (pedido ligado -> PDF), só leitura
+    import sqlite3 as _sq
+    from contextlib import closing as _cl
+
+    from utils import separacao as _sep
+    from utils.paths import DB_PATH as _DBV
+    from utils.pendencias import ARQUIVO_CONDICOES as _ARQ
+    from utils.saude import ler_condicoes_sem_boleto as _ler_cond
+    _codigos = _ler_cond(_ARQ)
+    try:
+        with _cl(_sq.connect(f"file:{_DBV}?mode=ro", uri=True, timeout=30)) as _c:
+            _cond_nf = _sep.condicoes_das_nfs(_c, _codigos)
+    except Exception:          # sem a condição: o relatório sai sem a coluna e sem as tabelas por condição
+        _cond_nf = None
+    relatorios.append(rel.montar_vendas(notas, itens, inicio, fim, ufs_v or None, clientes_v or None, _cond_nf,
+                                        _codigos))
 
 if quer_fretes and fretes is not None:
     faturamento = rel.faturamento_do_periodo(notas, itens, inicio, fim, ufs_f or None)
@@ -215,6 +252,29 @@ if quer_logistica:
         else:
             with con_frete as cf:
                 relatorios.append(relatorio_logistica.montar(conn_ro, inicio, fim, cf, fretes, canh.na_pasta()))
+
+if quer_vendedores:
+    import sqlite3
+    from contextlib import closing
+
+    from utils import vendedores as _vend
+    from utils.paths import DB_PATH as _DB
+    with closing(sqlite3.connect(f"file:{_DB}?mode=ro", uri=True, timeout=30)) as conn_ro:
+        relatorios.append(_vend.montar_relatorio(conn_ro, notas, itens, inicio, fim))
+
+if quer_financeiro:     # 03/12: relatório da sessão do painel Financeiro (utils/relatorio_financeiro.py)
+    import sqlite3
+    from contextlib import closing
+
+    from utils import relatorio_financeiro as _fin
+    from utils.paths import DB_PATH as _DBF
+    with closing(sqlite3.connect(f"file:{_DBF}?mode=ro", uri=True, timeout=30)) as conn_ro:
+        relatorios.append(_fin.montar(conn_ro, inicio, fim))
+
+if quer_fitora:       # 03/12: banco próprio da filial (data/fitora.db, só leitura); filtros de UF/cliente não valem
+    from utils import fitora as _nut, relatorio_fitora as _rnut
+    _n_nut, _i_nut = _nut.carregar()
+    relatorios.append(_rnut.montar(_n_nut, _i_nut, inicio, fim))
 
 if all(r.vazio for r in relatorios):
     st.warning("Nenhum dado encontrado para o período e filtros selecionados.")
@@ -303,10 +363,13 @@ def _resumo_filtros():
 # =========================================================
 
 TITULOS = {
-    "Vendas / Faturamento": ("Relatório de Vendas e Faturamento", "relatorio_vendas"),
-    "Fretes": ("Relatório de Fretes", "relatorio_fretes"),
-    "Completo (Vendas + Fretes)": ("Relatório Completo - Vendas e Fretes", "relatorio_completo"),
-    "Logística": ("Relatório de Logística", "relatorio_logistica"),
+    "Vendas / Faturamento": ("Relatório de Vendas e Faturamento", "Relatorio Vendas"),
+    "Fretes": ("Relatório de Fretes", "Relatorio Fretes"),
+    "Completo (Vendas + Fretes)": ("Relatório Completo - Vendas e Fretes", "Relatorio Completo"),
+    "Logística": ("Relatório de Logística", "Relatorio Logistica"),
+    "Vendedores": ("Relatório de Vendedores", "Relatorio Vendedores"),
+    "Financeiro": ("Relatório Financeiro", "Relatorio Financeiro"),
+    "Fitora": ("Relatório Fitora", "Relatorio Fitora"),
 }
 titulo, prefixo_arquivo = TITULOS[tipo]
 periodo_txt = rel.periodo_texto(inicio, fim)
@@ -319,9 +382,9 @@ assinatura = (
 )
 
 if nivel == "Resumido":
-    prefixo_arquivo += "_resumido"
+    prefixo_arquivo += " resumido"
 elif nivel == "Personalizado":
-    prefixo_arquivo += "_personalizado"
+    prefixo_arquivo += " personalizado"
 
 st.html('<div class="section-label">EXPORTAR</div>')
 

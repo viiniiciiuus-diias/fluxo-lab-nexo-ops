@@ -63,7 +63,13 @@ def extrair_pedidos(texto):
     ordem e tipo de envio são procurados dentro do bloco. Pedido repetido no
     texto aparece uma vez só.
     """
-    texto = _sem_acento(texto or "")
+    original = unicodedata.normalize("NFC", texto or "")
+    texto = _sem_acento(original)
+    # 02/12: a observação sai do texto ORIGINAL (com acento); sem acento só serve se o tamanho for o mesmo
+    original = original if len(original) == len(texto) else texto
+    # 02/12: "(complemento do pedido 411380, ...)" é observação, não outro pedido liberado: o que está entre parênteses
+    # some da busca (troca por espaços, as posições continuam as mesmas do texto original)
+    texto = _sem_parenteses(texto)
     achados = list(RE_PEDIDO.finditer(texto))
     resultado = {}
     for i, m in enumerate(achados):
@@ -85,13 +91,122 @@ def extrair_pedidos(texto):
         while (seguinte := RE_MAIS_UM.match(texto, pos)) and (not achados[i + 1:] or seguinte.end() <= fim):
             numeros.append(int(seguinte.group(1)))
             pos = seguinte.end()
+        obs = observacao_da_linha(original, pos, fim)
         for n in numeros:
             if n not in resultado:
                 resultado[n] = {"numero": n, "ordem": (ordem.group(1) if ordem else None) if n == numero else None,
                                 "tipo_envio": tipo,
                                 # 17/11: a palavra "influencer" no bloco do pedido marca o pedido
-                                "influencer": "INFLUENC" in bloco.upper()}
+                                "influencer": "INFLUENC" in bloco.upper(),
+                                # 02/12: "(Obs faturamento: Cliente Suframa)", "(faturar só dia 07/12)"...
+                                "observacao": obs}
     return list(resultado.values())
+
+
+def _sem_parenteses(texto):
+    """Troca por espaço tudo o que está entre parênteses (inclusive eles), sem mudar o tamanho do texto."""
+    saida, nivel = [], 0
+    for c in texto:
+        if c == "(":
+            nivel += 1
+        if nivel and c != "\n":
+            saida.append(" ")
+        else:
+            saida.append(c)
+        if c == ")" and nivel:
+            nivel -= 1
+    return "".join(saida)
+
+
+def observacao_da_linha(texto, pos, fim):
+    """02/12 (usuário): o que vem depois do(s) número(s) na mesma linha da liberação é observação para o faturamento, ex.
+    "Pedido B2B liberado: 412344 (Obs faturamento: Cliente Suframa)" -> "Obs faturamento: Cliente Suframa". Se a linha
+    acabar no número e a de baixo começar com "(", vale a de baixo. Parênteses de fora saem; vazio = None."""
+    resto = texto[pos:fim]
+    linha, _, depois = resto.partition("\n")
+    linha = linha.strip(" \t-–:.,;")
+    if not linha:
+        seguinte = depois.lstrip("\r\n").split("\n", 1)[0].strip()
+        linha = seguinte if seguinte.startswith("(") else ""
+    linha = RE_ORDEM.sub(" ", linha).strip(" \t/-–:.,;")      # "PEDIDO: 353693 / ORDEM: 004956" não é observação
+    if _sem_acento(linha).upper().strip(" .:-*_") in TIPOS:
+        linha = ""
+    linha = linha.strip()
+    if linha.startswith("(") and linha.endswith(")"):
+        linha = linha[1:-1].strip()
+    linha = " ".join(linha.split())
+    return linha or None
+
+
+TABELA_OBS = """CREATE TABLE IF NOT EXISTS pedidos_observacoes (
+    id INTEGER PRIMARY KEY,
+    numero INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    origem TEXT NOT NULL DEFAULT 'mensagem de liberação',
+    registrada_em TEXT NOT NULL,
+    desfeita_em TEXT)"""
+
+
+def _preparar_obs(conn):
+    """Tabela das observações (02/12), criada na 1ª vez com backup do banco antes (fora das migrações do db.py de
+    propósito: a sessão do Financeiro mexia nelas ao mesmo tempo)."""
+    if _tem_tabela(conn, "pedidos_observacoes"):
+        return
+    # a Fila acabou de gravar nesta mesma conexão: sem o commit, o backup espera para sempre (02/12, pego pela outra sessão)
+    conn.commit()
+    caminho = conn.execute("PRAGMA database_list").fetchone()[2]
+    if caminho:
+        import sqlite3
+        from datetime import datetime
+        from pathlib import Path
+        destino = Path(caminho).parent / "backups" / f"faturamento_antes_observacoes_{datetime.now():%Y%m%d_%H%M%S}.db"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        copia = sqlite3.connect(destino)
+        conn.backup(copia)
+        copia.close()
+    conn.execute(TABELA_OBS)
+    conn.commit()
+
+
+def registrar_observacoes(conn, pedidos):
+    """Guarda a observação de cada pedido colado (a mesma de novo não duplica). Devolve os números com observação nova."""
+    com_obs = [p for p in pedidos if p.get("observacao")]
+    if not com_obs:
+        return []
+    _preparar_obs(conn)
+    novas = []
+    for p in com_obs:
+        ja = conn.execute("SELECT 1 FROM pedidos_observacoes WHERE numero = ? AND texto = ? AND desfeita_em IS NULL",
+                          (int(p["numero"]), p["observacao"])).fetchone()
+        if not ja:
+            conn.execute("INSERT INTO pedidos_observacoes (numero, texto, registrada_em) VALUES (?, ?, ?)",
+                         (int(p["numero"]), p["observacao"], now_iso()))
+            novas.append(int(p["numero"]))
+    conn.commit()
+    return novas
+
+
+def observacoes(conn, numeros=None):
+    """{pedido: [texto, ...]} das observações valendo (a mais antiga primeiro)."""
+    if not _tem_tabela(conn, "pedidos_observacoes"):
+        return {}
+    filtro, args = "", ()
+    if numeros is not None:
+        numeros = sorted({int(n) for n in numeros})
+        if not numeros:
+            return {}
+        filtro, args = f" AND numero IN ({','.join('?' * len(numeros))})", tuple(numeros)
+    r = {}
+    for n, txt in conn.execute(f"SELECT numero, texto FROM pedidos_observacoes WHERE desfeita_em IS NULL{filtro} "
+                               "ORDER BY id", args):
+        r.setdefault(int(n), []).append(txt)
+    return r
+
+
+def desfazer_observacao(conn, numero, texto):
+    conn.execute("UPDATE pedidos_observacoes SET desfeita_em = ? WHERE numero = ? AND texto = ? AND desfeita_em IS NULL",
+                 (now_iso(), int(numero), texto))
+    conn.commit()
 
 
 def numeros_na_pasta(nomes):
@@ -129,6 +244,7 @@ def adicionar(conn, pedidos):
                 novos.append(p["numero"])
             else:
                 ja.append(p["numero"])
+    observadas = registrar_observacoes(conn, pedidos)      # 02/12
     influencers = [p["numero"] for p in pedidos if p.get("influencer")]
     if influencers:
         marcar_influencer(conn, influencers, origem="mensagem do grupo")
@@ -141,7 +257,8 @@ def adicionar(conn, pedidos):
                             "AND nf IS NULL", (agora, n)).rowcount:
                 reabertos.append(n)
     conn.commit()
-    return {"novos": novos, "ja_na_fila": ja, "influencer": influencers, "reabertos": reabertos}
+    return {"novos": novos, "ja_na_fila": ja, "influencer": influencers, "reabertos": reabertos,
+            "observacoes": observadas}
 
 
 # ---------------------------------------------------------------- influencer (17/11)

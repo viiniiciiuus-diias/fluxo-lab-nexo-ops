@@ -751,6 +751,111 @@ def planilha_estoque():
 
 
 # ------------------------------------------------------------------ bancos (pelas funções do sistema)
+NOMES_MES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO",
+             "NOVEMBRO", "DEZEMBRO"]
+STATUS_COBRANCA = ["", "", "ENVIADO E-MAIL", "AGUARDANDO RETORNO", "CLIENTE DIZ PAGAR ATÉ {d}", "IRÁ PAGAR VIA PIX {d}",
+                   "PAGA COM ATRASO"]
+STATUS_PROTESTO = ["AGUARDANDO RETORNO", "IRÁ FAZER ACORDO AGUARDANDO PROTESTAR", "AGUARDANDO PROTESTAR PARA ENVIAR AO "
+                   "ADVOGADO", "PROTESTADO", "MONTANDO O PROCESSO", "DOCUMENTOS FINALIZADOS", "CONFISSÃO DE DÍVIDA",
+                   "PAGA EM CARTÓRIO"]
+
+
+def _planilha(caminho, abas):
+    """abas: {nome: (cabeçalho, linhas)}. Grava com openpyxl (as planilhas reais são do Excel; aqui só os dados)."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    wb.remove(wb.active)
+    for nome, (cab, linhas) in abas.items():
+        ws = wb.create_sheet(nome)
+        ws.append(cab)
+        for linha in linhas:
+            ws.append(list(linha))
+        for col in ws.columns:
+            ws.column_dimensions[col[0].column_letter].width = 18
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(caminho)
+    antigo(caminho, AGORA - timedelta(hours=1))
+
+
+def planilhas_financeiro(notas):
+    """Planilhas do financeiro (páginas Financeiro e Cobrança do dia), no formato das reais e com dados fictícios:
+    cobrança diária do mês, vencidos e protestados, títulos liquidados, entradas à vista e pagamentos por link.
+    Usa um sorteio próprio para não mudar os outros dados da demo."""
+    r = random.Random(77)
+    representante = lambda n: n["cliente"]["vendedor"].split(") ", 1)[-1]   # noqa: E731
+    vendas = [n for n in notas if n["tipo"] == "venda" and not n["cancelada"]]
+    liquidados, vencidos, protestados = [], [], []
+    ontem = util_antes(HOJE, 1)
+    for n in vendas:
+        if not n.get("boleto") or not n["parcelas"]:
+            continue
+        valor_p = round(n["vnf_cobrado"] / n["parcelas"], 2)
+        for k in range(1, n["parcelas"] + 1):
+            venc = n["data"] + timedelta(days=28 * k)
+            if venc >= HOJE:
+                continue                                     # a vencer: vem das parcelas do XML
+            atraso = (HOJE - venc).days
+            sorte = r.random()
+            sn = f"{n['numero']}{k}"
+            base = [n["dest"]["nome"], venc, valor_p, sn]
+            if sorte < (0.9 if atraso > 20 else 0.8):        # pago: baixa no vencimento ou poucos dias depois
+                baixa = min(venc + timedelta(days=r.choice([0, 0, 0, 1, 2, 3, 7, 15])), ontem)
+                sit = "LC" if r.random() < 0.01 else ("B" if r.random() < 0.02 else "L")
+                liquidados.append([n["dest"]["nome"], venc, baixa, valor_p, sn, sit, "SIMPLES", "", "CONTA 072"])
+            elif atraso > 75 and r.random() < 0.6:           # antigo: cartório, protesto, advogado
+                protestados.append(base + ["PROTESTADO", representante(n), r.choice(STATUS_PROTESTO), "CONTA 072"])
+            else:
+                st = r.choice(STATUS_COBRANCA).format(d=util_depois(HOJE, r.randint(-2, 4)).strftime("%d/%m"))
+                obs = "TIT CARTORIO" if atraso > 45 and r.random() < 0.3 else "VENCIDO"
+                vencidos.append(base + [obs, representante(n), st, "CONTA 072"])
+    cab_cob = ["Pagador", "Vencimento", "Valor(R$)", "Seu Número", "Observação", "Representante", "Retorno / Status",
+               "Conta"]
+    vencidos.sort(key=lambda x: x[1])
+    pasta_cob = REDE / "COBRANÇA" / "COBRANÇA DIÁRIA"
+    # uma aba por dia útil do mês até hoje (a lista cresce com os vencidos de cada dia)
+    dias = [d for d in dias_uteis(HOJE.replace(day=1), HOJE)] or [HOJE]
+    abas = {f"{d.day:02d}": (cab_cob, [v for v in vencidos if v[1] < d]) for d in dias}
+    _planilha(pasta_cob / f"COBRANÇA DIÁRIA {NOMES_MES[HOJE.month - 1]} {ANO}.xlsx", abas)
+    _planilha(pasta_cob / f"TÍTULOS VENCIDOS E PROTESTADOS {ANO}.xlsx",
+              {"COBRANCA DIARIA BANCO ATIVO": (cab_cob, vencidos), "PROTESTADO": (cab_cob, protestados)})
+    # arquivo do banco (HTML com extensão .xls, como o banco entrega): a lista do dia da página Cobrança do dia
+    celulas = "".join(
+        f"<tr><td>{v[0]}</td><td>{v[1]:%d/%m/%Y}</td><td>{br(v[2])}</td><td>{r.choice(['109', '157'])}</td>"
+        f"<td>{r.randint(10_000_000, 99_999_999)}</td><td>{v[3]}</td><td>{v[4]}</td><td>{r.choice(['SIM', 'NAO'])}</td></tr>"
+        for v in vencidos)
+    arq_banco = pasta_cob / "VENCIDOS BANCO.xls"
+    arq_banco.write_text("<!DOCTYPE html><html><body><table><tr><th>Pagador</th><th>Vencimento</th><th>Valor(R$)</th>"
+                         "<th>Carteira</th><th>Nosso Número</th><th>Seu Número</th><th>Observação</th><th>DDA</th></tr>"
+                         + celulas + "</table></body></html>", encoding="utf-8")
+    antigo(arq_banco, AGORA - timedelta(hours=2))
+    _planilha(REC / f"TÍTULOS LIQUIDADOS {ANO}.xlsx",
+              {"LIQUIDADOS": (["Cliente", "Venc", "Baixa", "Valor", "NFE", "Situação", "Tipo de cobrança", "Status",
+                               "Conta"], sorted(liquidados, key=lambda x: x[2]))})
+    # à vista e link: pagos no dia da nota; as duas últimas de cada ficam sem lançamento (aviso de conferência)
+    meses = {}
+    avista = sorted((n for n in vendas if n["condicao"].startswith(("002", "088"))), key=lambda n: n["data"])
+    for n in avista[:-2]:
+        pago = n["data"] - timedelta(days=r.choice([0, 0, 1]))
+        meses.setdefault(NOMES_MES[pago.month - 1], []).append(
+            [pago, n["dest"]["nome"], n["pedido"], n["vnf"], n["numero"], representante(n)])
+    _planilha(REC / f"Entradas a vista BANCO {ANO}.xlsx",
+              {m: (["Data", "Cliente", "Pedido", "Valor", "NFE", "Vendedor"], linhas) for m, linhas in meses.items()})
+    meses = {}
+    link = sorted((n for n in vendas if "LINK" in n["condicao"]), key=lambda n: n["data"])
+    for n in link[:-2]:
+        meses.setdefault(NOMES_MES[n["data"].month - 1], []).append(
+            [n["data"], n["dest"]["nome"], n["pedido"], n["numero"], n["vnf"], r.choice(["REDE", "REDE", "CIELO"])])
+    _planilha(REC / "Pagamentos Via Link Cartão.xlsx",
+              {m: (["PAGO DATA", "CLIENTE", "PEDIDO", "NOTA FISCAL", "VALOR", "REDE/CIELO"], linhas)
+               for m, linhas in meses.items()})
+    cielo = [[linha[1], linha[0], linha[2], linha[4], f"{r.choice([1, 2, 3])}X"]
+             for linhas in meses.values() for linha in linhas if linha[5] == "CIELO"]
+    _planilha(REC / "Pagamentos Via Link Cielo.xlsx",
+              {"PAGAMENTOS": (["Cliente", "Data de pag", "Pedido", "Valor", "Parcelas"], cielo)})
+    print(f"Planilhas do financeiro: {len(vencidos)} vencidos, {len(protestados)} protestados, "
+          f"{len(liquidados)} liquidados, {len(avista)} à vista, {len(link)} por link")
+
+
 def importar_faturamento():
     """Roda a importação do próprio analise_faturamento (a mesma do botão Atualizar)."""
     env = dict(os.environ, PYTHONUTF8="1", DEMO_REDE=str(DEMO / "rede"), CR_SEM_LOGIN="1")
@@ -1041,6 +1146,7 @@ def main(argv=None):
     planilha_transportadoras()
     planilha_fretes(notas)
     planilha_estoque()
+    planilhas_financeiro(notas)
     print("Arquivos da rede de demonstração gravados; importando pelo próprio sistema...")
     importar_faturamento()
     _caminhos_python()

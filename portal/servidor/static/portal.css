@@ -203,6 +203,8 @@ tr.alerta td { color: var(--ambar); }
 /* --------------------------------------------------------------------- diversos */
 .permissoes { columns: 2 300px; column-gap: 28px; margin: 10px 0; }
 .permissoes label.linha { break-inside: avoid; }
+/* 03/12: abas de uma página (sub-liberação), recuadas logo abaixo dela */
+.permissoes label.linha.aba { margin-left: 26px; font-size: 13px; color: var(--fraco); }
 .senha, code { font-family: Consolas, monospace; background: var(--asfalto); border: 1px solid var(--linha);
   padding: 3px 8px; border-radius: 2px; font-size: 16px; }
 .qr { background: #fff; padding: 6px; margin: 10px 0; }

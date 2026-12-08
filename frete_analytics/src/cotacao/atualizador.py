@@ -285,6 +285,16 @@ def origem_do_frete(valor, sugerido, origem_sugerida):
     return ORIGEM_DIGITADO
 
 
+def nfs_troca_sem_saida(conn_fat):
+    """04/12: NFs marcadas como DEVOLUÇÃO/TROCA no faturamento (tabela notas_troca, só leitura) cuja mercadoria não sai
+    de novo (só faturamento): ficam fora do romaneio e da aba Fretes. Banco sem a tabela = nenhuma."""
+    try:
+        return {int(r[0]) for r in conn_fat.execute(
+            "SELECT nf FROM notas_troca WHERE desfeito_em IS NULL AND sai_mercadoria = 0")}
+    except Exception:          # banco antigo/de teste sem a tabela
+        return set()
+
+
 def ler_frete_nf(conn_fat):
     return pd.read_sql_query(
         """SELECT numero, data, status, venda, destinatario, documento_destinatario, cidade_dest, uf_dest,
@@ -430,6 +440,8 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
 
     frete_nf = ler_frete_nf(conn_fat)
     mapa = mapa_nomes(fretes, frete_nf)
+    # 04/12: nota de devolução/troca sem nova saída de mercadoria (só faturamento) não vai para a aba Fretes
+    frete_nf = frete_nf[~frete_nf["numero"].astype(int).isin(nfs_troca_sem_saida(conn_fat))]
     nfs = frete_nf[(frete_nf["status"] == "AUTORIZADA") & (frete_nf["venda"] == 1)
                    & frete_nf["data"].between(desde.isoformat(), ate.isoformat())
                    & frete_nf["transportadora"].fillna("").str.strip().ne("")]
@@ -453,19 +465,45 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
     extras = registro.total_custos(conn_cot) if conn_cot.execute(
         "SELECT 1 FROM sqlite_master WHERE name = 'custos_adicionais'").fetchone() else {}
     extras_usados = set()
+    # 01/12 (usuário): cotações juntas (pedidos entregues juntos): frete da cotação principal dividido pelo valor das NFs
+    juntas = registro.juntas(conn_cot)
+    valor_da_nf = dict(zip(frete_nf["numero"].astype(int), frete_nf["valor_total"].astype(float)))
 
     linhas, divergencias = [], []
     for r in nfs.itertuples():
         pedido = vinculo.get(int(r.numero))
-        cot = registro.cotacao(conn_cot, pedido) if pedido else None
+        principal = juntas.get(int(pedido), int(pedido)) if pedido else None
+        grupo = ([principal] + sorted(p for p, pr in juntas.items() if pr == principal)) if pedido else []
+        junto = len(grupo) > 1
+        cot = registro.cotacao(conn_cot, principal) if principal else None
         transp_planilha = nome_curto(r.transportadora, mapa)
         # a ESCOLHIDA é a transportadora da NF (XML/CC-e), não uma escolha manual (09/11)
-        props = registro.propostas(conn_cot, pedido) if cot else []
+        props = registro.propostas(conn_cot, principal) if cot else []
         respostas = [p for p in props if p["situacao"] == registro.RESPONDEU]
         da_nota = next((p for p in respostas if _curta(p["transportadora"]) == transp_planilha), None)
         valor_frete = da_nota["valor"] if da_nota else None
         origem = ORIGEM_COTACAO if da_nota else ""
         avisos = []
+        if junto and da_nota is not None and int(r.numero) not in rateados:
+            nfs_grupo = sorted(nf for nf, p in vinculo.items() if p in grupo)
+            sem_nf = [p for p in grupo if p not in set(vinculo.values())]
+            juntos_txt = ", ".join(str(p) for p in grupo)
+            if sem_nf:
+                valor_frete, origem = None, ""
+                avisos.append(f"frete junto dos pedidos {juntos_txt} (cotação do {principal}): falta a NF do(s) "
+                              f"pedido(s) {', '.join(map(str, sem_nf))} para dividir; espere ou digite")
+            else:
+                total = float(da_nota["valor"]) + float(extras.get(principal, 0) or 0)
+                partes = rateio.calcular_rateio(total, [valor_da_nf[nf] for nf in nfs_grupo])
+                valor_frete = float(partes[nfs_grupo.index(int(r.numero))])
+                origem = ORIGEM_RATEIO
+                txt = f"R$ {total:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                avisos.append(f"frete junto dos pedidos {juntos_txt}: {txt} da cotação do {principal}"
+                              + (" (com custos adicionais)" if extras.get(principal) else "")
+                              + f" dividido pelo valor das NFs {', '.join(map(str, nfs_grupo))}")
+                extras_usados.add(principal)
+        elif junto and pedido != principal:
+            avisos.append(f"pedido {pedido} junto à cotação do pedido {principal}")
         if int(r.numero) in rateados:            # cotação que valeu para mais de uma NF
             valor_frete, rid, _ = rateados[int(r.numero)]
             origem = ORIGEM_RATEIO
@@ -483,13 +521,13 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
             avisos.append(f"pedido {pedido} digitado à mão")
         elif int(r.numero) in provaveis:
             avisos.append(aviso_provavel(*provaveis[int(r.numero)]))
-        if cot and cot["volumes"] and pd.notna(r.volumes) and int(cot["volumes"]) != int(r.volumes):
+        if cot and not junto and cot["volumes"] and pd.notna(r.volumes) and int(cot["volumes"]) != int(r.volumes):
             avisos.append(f"volumes na NF ({int(r.volumes)}) ≠ mensagem do grupo ({int(cot['volumes'])})")
         if pd.notna(r.cce_sequencia):
             avisos.append(f"dados corrigidos pela carta de correção (seq. {int(r.cce_sequencia)})")
         if r.mod_frete not in ("0", "1"):
             avisos.append(f"modalidade de frete {r.mod_frete!r} na NF (não é CIF/FOB)")
-        if pedido and int(pedido) in extras:
+        if pedido and not junto and int(pedido) in extras:
             extra = extras[int(pedido)]
             txt = f"R$ {extra:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
             if int(pedido) in extras_usados:
@@ -527,8 +565,8 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
     pedido_nf = {ped: nf for nf, ped in vinculo.items()}
     for c in registro.cotacoes(conn_cot):
         pedido = int(c["pedido"])
-        if pedido in ja_hist or pedido not in pedido_nf or c.get("cancelada_em"):
-            continue
+        if pedido in ja_hist or pedido not in pedido_nf or c.get("cancelada_em") or pedido in juntas:
+            continue                # 01/12: pedido juntado a outra cotação não tem histórico próprio
         transp = transp_da_nf.get(pedido_nf[pedido], "")
         for linha in registro.linhas_historico(conn_cot, pedido, escolhida_curta=transp):
             hist_linhas.append({"incluir": True, "NF": pedido_nf[pedido], **linha})

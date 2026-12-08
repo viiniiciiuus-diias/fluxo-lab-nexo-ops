@@ -164,7 +164,7 @@ def init_db(db_path=None):
 # Cada versão só ACRESCENTA colunas/tabelas: nada é apagado nem recriado.
 # Antes de migrar um banco que já tem notas, uma cópia vai para data/backups.
 
-SCHEMA_VERSAO = 15
+SCHEMA_VERSAO = 17
 
 MIGRACAO_1 = """
 ALTER TABLE notas ADD COLUMN cstat TEXT;
@@ -560,10 +560,32 @@ CREATE TABLE IF NOT EXISTS pedidos_nf_protheus (
 CREATE INDEX IF NOT EXISTS idx_pedidos_nf_protheus ON pedidos_nf_protheus (pedido, id)
 """
 
+MIGRACAO_16 = """
+-- 27/11 (usuario): vendedor do pedido (lido do PDF, "Vendedor: (codigo) NOME") para a analise por vendedor.
+-- Vazio ('') = PDF lido e sem vendedor. NULL = ainda nao lido com esta versao (o leitor rele uma vez).
+ALTER TABLE pedidos_pdf ADD COLUMN vendedor_codigo TEXT;
+ALTER TABLE pedidos_pdf ADD COLUMN vendedor TEXT
+"""
+
+MIGRACAO_17 = """
+-- 02/12 (painel financeiro, fase 1): parcelas da cobranca do XML (<cobr><dup>), uma linha por parcela.
+-- Gravadas pela importacao (regravadas junto com a nota) e, nas notas antigas, por scripts.completar_pagamento.
+-- posicao = ordem no XML. O titulo do banco (boleto) e a duplicata: NF + vencimento.
+CREATE TABLE IF NOT EXISTS duplicatas (
+    id INTEGER PRIMARY KEY,
+    nota_id INTEGER NOT NULL REFERENCES notas(id),
+    posicao INTEGER NOT NULL,
+    n_dup TEXT,
+    vencimento TEXT,
+    valor REAL
+);
+CREATE INDEX IF NOT EXISTS idx_duplicatas_nota ON duplicatas (nota_id)
+"""
+
 MIGRACOES = {1: MIGRACAO_1, 2: MIGRACAO_2, 3: MIGRACAO_3, 4: MIGRACAO_4, 5: MIGRACAO_5,
              6: MIGRACAO_6, 7: MIGRACAO_7, 8: MIGRACAO_8, 9: MIGRACAO_9, 10: MIGRACAO_10,
              11: MIGRACAO_11, 12: MIGRACAO_12, 13: MIGRACAO_13, 14: MIGRACAO_14,
-             15: MIGRACAO_15}
+             15: MIGRACAO_15, 16: MIGRACAO_16, 17: MIGRACAO_17}
 
 
 def backup_banco(motivo, db_path=None):
@@ -702,6 +724,10 @@ def carregar_dataframes():
     notas = load_table("notas").drop(columns=["id", "imported_at", "status"], errors="ignore")
     itens = load_table("itens").drop(columns=["id", "nota_id"], errors="ignore")
     itens = marcar_vendas_devolvidas(itens, nfs_devolvidas())
+    # 04/12 (usuário): nota de DEVOLUÇÃO/TROCA (refeita depois de uma devolução) não soma no faturamento líquido
+    from . import trocas
+    with get_connection() as conn:
+        itens = trocas.marcar_itens(itens, trocas.nfs_troca(conn))
     impostos = load_table("impostos").drop(columns=["id", "nota_id"], errors="ignore")
     clientes = load_table("clientes").drop(columns=["id", "updated_at"], errors="ignore")
     return notas, itens, impostos, clientes

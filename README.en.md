@@ -36,7 +36,7 @@ Demo users `admin.demo`, `faturamento.demo`, `logistica.demo`, `estoque.demo`, `
   pivot tables; only empty cells are written, after a preview.
 - Portal security: scrypt passwords, lockout, idle/absolute session timeouts, CSRF, `__Host-` cookies, strict
   CSP, TOTP, HMAC-chained audit log; dashboards listen on 127.0.0.1 only behind Caddy `forward_auth`.
-- 384 automated tests plus a smoke test that opens all 22 dashboard pages (`demo/conferir_telas.py`).
+- 497 automated tests plus a smoke test that opens all 27 dashboard pages (`demo/conferir_telas.py`).
 - `demo/gerar_dados.py` creates a fake network share (≈2,100 NF-e XMLs over 12 months, PDFs, spreadsheets) and runs
   the system's **own importer**, so the database looks exactly like production.
 

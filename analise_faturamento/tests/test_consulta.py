@@ -82,3 +82,26 @@ def test_link_de_rastreio():
     # 25/11: nomes como vêm no XML
     assert [consulta.rastreio(n)[0] for n in ("RODOMAX TRANSPORTES E ENCOMENDAS LTDA", "ROTAX LOGISTICA LTDA",
                                               "JATOBA TRANSPORTE LTDA")] == ["Rodomax", "Rotax", "Jatoba"]
+
+
+def test_ie_do_pedido_numero_isento_vazio_e_nao_lida():
+    """01/12 (usuário): avisar quando o pedido vem sem I.E.; a I.E. da empresa no cabeçalho ("IE:") não conta."""
+    cab = "EMPRESA EXEMPLO\nCNPJ: 11.111.111/0001-11 - IE: 111.111.111.111\n"
+    assert consulta.ler_ie(cab + "TEL : (11 ) 5555-0000 I.E. : 123.456.789.110\nCNPJ : 1") == \
+        ("123.456.789.110", consulta.IE_NUMERO)
+    assert consulta.ler_ie(cab + "TEL : ( ) - I.E. : ISENTO\n") == ("ISENTO", consulta.IE_ISENTO)
+    assert consulta.ler_ie(cab + "TEL : (31 ) 9999-0000 I.E. :\nCNPJ : 2") == ("", consulta.IE_VAZIO)
+    assert consulta.ler_ie(cab + "sem a linha") == (None, consulta.IE_NAO_LIDO)
+    assert consulta.so_digitos("11.222.333/0001-44") == "11222333000144" and consulta.so_digitos(None) == ""
+    d = consulta.dados_do_pdf("pedido_1.pdf", ler_texto=lambda _c: cab + "TEL : (31 ) 9999-0000 I.E. :\n")
+    assert (d["ie"], d["ie_situacao"]) == ("", consulta.IE_VAZIO)
+
+
+def test_cep_do_pedido_completo_ou_nao():
+    """02/12 (usuário): CEP 00000-000 em verde; com menos dígitos, em vermelho."""
+    assert consulta.ler_cep("Bairro : CENTRO\nCEP : 01234-567\nI.E. :") == ("01234-567", True)
+    assert consulta.ler_cep("CEP : 01234-56\n") == ("01234-56", False)
+    assert consulta.ler_cep("CEP :\n") == ("", False)
+    assert consulta.ler_cep("RUA X N10 CIDADE/SP 07661-625\nsem rotulo") == (None, None)
+    d = consulta.dados_do_pdf("pedido_1.pdf", ler_texto=lambda _c: "CEP : 01234-567\nTEL : ( ) - I.E. : ISENTO\n")
+    assert (d["cep"], d["cep_ok"], d["ie_situacao"]) == ("01234-567", True, consulta.IE_ISENTO)
