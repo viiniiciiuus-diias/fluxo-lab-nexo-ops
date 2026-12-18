@@ -195,6 +195,56 @@ def _apagar_canceladas(wb, remocoes):
     return len(remocoes)
 
 
+def _trocar_nfs(wb, trocas):
+    """14/12: troca o número da NF de uma linha da aba Fretes (NF recusada -> substituta), com comentário na célula.
+    Confere antes: uma linha só com a NF antiga, nenhuma com a nova, frete e transportadora iguais aos da prévia."""
+    if not trocas:
+        return 0
+    lo = wb.sheets["Fretes"].api.ListObjects("Base")
+    cabecalho = [str(c.Value).strip() if c.Value is not None else "" for c in lo.HeaderRowRange.Cells]
+    col = {h: i for i, h in enumerate(cabecalho, start=1)}
+    nfs = _nfs_da_base(lo, col)
+    for t in trocas:
+        posicoes = [i for i, nf in enumerate(nfs, start=1) if nf == int(t["NF"])]
+        if len(posicoes) != 1:
+            raise RuntimeError(f"NF {t['NF']}: {len(posicoes)} linha(s) na aba Fretes; nada foi salvo.")
+        if int(t["nf_nova"]) in nfs:
+            raise RuntimeError(f"NF {t['nf_nova']} já está na aba Fretes; nada foi salvo.")
+        linha = lo.DataBodyRange.Rows(posicoes[0])
+        for campo in ("TRANSPORTADORA", "VALOR DO FRETE", "VALOR DA NF"):
+            if campo in col and not _mesmo_valor(linha.Cells(1, col[campo]).Value, t.get(campo)):
+                raise RuntimeError(f"NF {t['NF']}: {campo} mudou desde a prévia; nada foi salvo.")
+        cel = linha.Cells(1, col["NF"])
+        cel.Value = int(t["nf_nova"])
+        nova_vnf = t.get("valor_nf_nova")
+        if "VALOR DA NF" in col and nova_vnf is not None and not _mesmo_valor(t.get("VALOR DA NF"), nova_vnf):
+            linha.Cells(1, col["VALOR DA NF"]).Value = float(nova_vnf)
+        texto = (f"NF substituída em {datetime.now():%d/%m/%Y}: era a NF {int(t['NF'])}, recusada pelo cliente. "
+                 f"Mesmo frete, só trocou a nota (registro na página Devoluções).")
+        try:
+            antigo = cel.Comment.Text() if cel.Comment is not None else ""
+        except Exception:
+            antigo = ""
+        if antigo:
+            cel.Comment.Delete()
+            texto = antigo + "\n" + texto
+        cel.AddComment(texto)
+        nfs[posicoes[0] - 1] = int(t["nf_nova"])
+    return len(trocas)
+
+
+def registrar_substituidas(trocas, destino, backup, pasta=None):
+    """Log das NFs trocadas na aba Fretes (sem nome de cliente). Uma linha JSON por troca."""
+    pasta = Path(pasta or config.PROJECT_ROOT / "data" / "logs")
+    pasta.mkdir(parents=True, exist_ok=True)
+    with open(pasta / "planilha_nfs_substituidas.log", "a", encoding="utf-8") as f:
+        for t in trocas:
+            f.write(json.dumps({"quando": datetime.now().isoformat(timespec="seconds"), "planilha": Path(destino).name,
+                                "NF antiga": t["NF"], "NF nova": t["nf_nova"], "Pedido": t.get("Pedido"),
+                                "TRANSPORTADORA": t.get("TRANSPORTADORA"), "VALOR DO FRETE": t.get("VALOR DO FRETE"),
+                                "backup": str(backup)}, ensure_ascii=False) + "\n")
+
+
 def registrar_apagadas(remocoes, destino, backup, pasta=None):
     """Log do que foi apagado (sem nome de cliente). Uma linha JSON por NF."""
     pasta = Path(pasta or config.PROJECT_ROOT / "data" / "logs")
@@ -236,6 +286,7 @@ def gravar(caminho, linhas, simular=False, backup_dir=None, atualizar=True):
             for chave, (aba, tabela, formulas) in TABELAS.items():
                 gravadas[chave] = _gravar_tabela(wb, aba, tabela, formulas, linhas.get(chave, []))
             gravadas["correcoes"] = _corrigir_fretes(wb, linhas.get("correcoes", []))
+            gravadas["substituidas"] = _trocar_nfs(wb, linhas.get("trocar", []))
             gravadas["apagadas"] = _apagar_canceladas(wb, linhas.get("apagar", []))
             gravadas["tabelas_atualizadas"] = atualizar_tudo(wb, app) if atualizar else False
             if not simular:
@@ -249,6 +300,8 @@ def gravar(caminho, linhas, simular=False, backup_dir=None, atualizar=True):
         raise RuntimeError(f"A estrutura da planilha mudou ({antes} -> {depois}). Restaure o backup {backup}.")
     if not simular and linhas.get("apagar"):
         registrar_apagadas(linhas["apagar"], caminho, backup)
+    if not simular and linhas.get("trocar"):
+        registrar_substituidas(linhas["trocar"], caminho, backup)
     return {"gravadas": gravadas, "backup": str(backup) if backup else None, "estrutura": depois,
             "simulacao": simular}
 

@@ -45,3 +45,20 @@ def test_agendado_so_aparece_dois_dias_uteis_antes():
     assert not ag.cedo_demais(None, segunda)                          # sem data: aparece
     assert not ag.cedo_demais("2026-12-14", date(2026, 12, 10))       # entrega segunda, hoje quinta: aparece
     assert ag.cedo_demais("2026-12-14", date(2026, 12, 9))            # quarta: ainda não
+
+
+def test_pedido_cancelado_sai_do_aguardando_agendamento():
+    """17/12 (usuário): pedido cancelado não fica em "Aguardando agendamento" nem em "Agendados para depois"."""
+    import pandas as pd
+    from dashboard.utils import separacao as sep
+    from dashboard.utils.etapas_faturar import montar_etapas
+
+    quadro = pd.DataFrame({"pedido": [1, 2, 3, 4], "tipo_envio": ["TRANSPORTADORA"] * 4, "data_nf": [None] * 4,
+                           "cnpj": ["11222333000144"] * 4,
+                           "situacao": [sep.NO_FATURAMENTO, sep.ENCERRADO, sep.NO_FATURAMENTO, sep.ENCERRADO]})
+    esperando = {1: {"marcado_em": "2026-12-10T10:00:00", "data_agendada": None, "hora": ""},
+                 2: {"marcado_em": "2026-12-10T10:00:00", "data_agendada": None, "hora": ""}}
+    datas = {3: "2026-12-30", 4: "2026-12-30"}                        # entrega longe: "para depois"
+    r = montar_etapas(quadro, {}, {}, {}, esperando=esperando, datas=datas, dia=date(2026, 12, 17))
+    esperando_ag, depois_ag = r[5], r[6]
+    assert list(esperando_ag["pedido"]) == [1] and list(depois_ag["pedido"]) == [3]

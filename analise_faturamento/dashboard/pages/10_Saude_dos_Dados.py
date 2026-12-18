@@ -169,20 +169,29 @@ cont = pendencias.contagens(d)
 
 def com_bolinha(nome, quantidade):
     """Nome da aba com o número de pendências, como notificação de celular."""
-    return f"{nome} :red-badge[{quantidade}]" if quantidade else nome
+    return f"{nome} :orange-badge[{quantidade}]" if quantidade else nome   # 08/12: pendência = atenção (âmbar)
 
 
-def _bloco_conferido(tipo, nfs_pendentes, exemplo):
-    """Marcar como conferido (13/11): a NF sai das pendências; desfazer não apaga."""
-    from utils.portal import usuario
+def ir_para(pagina, rotulo, ajuda):
+    """15/12 (usuário): botão que leva direto à página onde a pendência da aba se corrige. Abre numa aba nova do
+    navegador (a Saúde dos dados fica aberta para conferir depois). Só aparece para quem pode abrir a página."""
+    from utils.portal import pode
+    if pode(pagina):
+        st.link_button(rotulo, "/" + pagina, help=ajuda, type="primary")
+
+
+def _bloco_conferido(tipo, nfs_pendentes, exemplo, permissao=None):
+    """Marcar como conferido (13/11): a NF sai das pendências; desfazer não apaga. `permissao` (08/12): permissão do
+    portal que também libera marcar fora deste computador (CNAB: conferir_pagamentos, do financeiro)."""
+    from utils.portal import pode, usuario
 
     with conectar() as conn_ro:
         marcadas = saude.conferidos(conn_ro, tipo)
-    if not esta_maquina():
+    if not (esta_maquina() or (permissao and pode(permissao))):
         if marcadas:
             st.caption(f"Conferidas à mão: {', '.join(str(n) for n in sorted(marcadas))}.")
         return
-    with st.expander(f"Está certo? Marcar como conferido (OK) · {len(marcadas)} já marcada(s)"):
+    with st.expander(f"Está certo? Marcar como conferido (OK) · {len(marcadas)} já marcada(s)", key=f"exp_saude_ok_{tipo}", on_change="rerun"):
         escolha = st.multiselect("NFs conferidas", sorted(set(nfs_pendentes)), key=f"conf_{tipo}")
         motivo = st.text_input("Motivo (opcional)", key=f"conf_mot_{tipo}", placeholder=exemplo)
         if st.button("Marcar como conferido", key=f"conf_btn_{tipo}", disabled=not escolha):
@@ -218,6 +227,8 @@ if "hoje" in abas:
 
 if "canceladas" in abas:
     with abas["canceladas"]:
+        ir_para("faturamento/Canceladas", "🚫 Abrir a página Canceladas",
+                "Pedido de cada cancelada, situação do pedido, boleto e inutilizadas que foram cancelamento.")
         if canceladas.empty:
             st.info("Nenhuma nota cancelada no período.")
         else:
@@ -329,6 +340,8 @@ if "buracos" in abas:
         st.info("Registrar, completar (NF substituta / somente recusa) ou desfazer uma recusa: página **Devoluções**, "
                 "seção \"Recusas do cliente e notas substitutas\". Recusa sem XML também: o número da NF recusada "
                 "deixa de ser buraco com o motivo \"NF recusada pelo cliente\".")
+        ir_para("faturamento/Devolucoes", "↩️ Abrir Devoluções (registrar a recusa)",
+                "Recusa do cliente: registrar a NF de entrada sem XML e a substituta.")
         if devolvidas.empty:
             st.caption("Nenhuma devolução sem XML registrada.")
         else:
@@ -436,6 +449,8 @@ if "fora_fretes" in abas:
             "de maior sequência) cujo número de NF ainda não está na aba Fretes da planilha FRETES MENSAIS. "
             "Carro próprio fica fora. Lançou na planilha? Ela some daqui na próxima leitura da planilha."
         )
+        ir_para("fretes/Atualizar_planilha", "📝 Abrir Atualizar planilha (lançar na aba Fretes)",
+                "A prévia já traz estas NFs como linhas novas, com o frete da cotação.")
         if not planilha_ok:
             st.warning("Não consegui ler a planilha FRETES MENSAIS (rede?): este indicador está suspenso.")
         elif fora_fretes.empty:
@@ -456,6 +471,8 @@ if "cnab" in abas:
             "remessa. A comparação é com as DUPLICATAS do XML (o que é cobrado), não com o valor da NF: "
             "itens bonificados entram no valor da NF mas não no boleto."
         )
+        ir_para("faturamento/Financeiro", "🏦 Abrir o Financeiro (aba Arquivos CNAB)",
+                "Remessas lidas pelo conteúdo, duplicidades, lacunas do nosso número e tratativas dos boletos.")
         if remessas is None:
             st.warning("Não consegui ler a pasta ARQUIVOS CNAB (rede?).")
         elif not remessas:
@@ -463,16 +480,65 @@ if "cnab" in abas:
         else:
             # 17/11 (usuário): avisar a remessa que ainda não foi gerada
             faltando = d.get("faltando_cnab")
+            # 08/12 (usuário): valor pendente num card (soma das duplicatas das notas fora de qualquer remessa)
+            if faltando is not None:
+                with closing(get_connection()) as conn_v:
+                    faltando, total_pendente = cnab.valor_pendente(conn_v, faltando)
+                inject_card_css()
+                k1, k2, k3 = st.columns(3)
+                with k1:
+                    metric_card("Valor pendente", moeda(total_pendente), "boletos fora de qualquer remessa CNAB",
+                                ajuda="Soma das duplicatas do XML (o que vai no boleto) das notas com boleto que ainda "
+                                      "não estão em nenhum arquivo CNAB. Sem duplicata no XML: valor da NF.")
+                with k2:
+                    metric_card("Notas pendentes", len(faltando), "sem remessa CNAB")
+                with k3:
+                    metric_card("Boletos pendentes", int(faltando["boletos_esperados"].sum()) if not faltando.empty else 0,
+                                "parcelas a enviar")
             if faltando is not None and not faltando.empty:
                 dias_f = sorted({pd.Timestamp(x).date() for x in faltando["data"]})
                 st.error(f"{len(faltando)} nota(s) com boleto ainda não estão em nenhuma remessa CNAB "
                          f"(faturadas em {', '.join(f'{x:%d/%m}' for x in dias_f)}). Gere a remessa; quando o "
                          "arquivo chegar na pasta ARQUIVOS CNAB, elas saem daqui (botão Reler a pasta CNAB).")
-                st.dataframe(faltando, hide_index=True, width="stretch", column_config={
+                colunas_falt = {
                     "numero": st.column_config.NumberColumn("NF", format="%d"),
                     "data": st.column_config.DatetimeColumn("Faturada em", format="DD/MM/YYYY HH:mm"),
-                    "destinatario": "Cliente", "boletos_esperados": st.column_config.NumberColumn("Boletos", format="%d")})
-                st.caption("Boleto gerado direto no banco (fora do CNAB)? Marque OK no fim desta aba.")
+                    "destinatario": "Cliente", "boletos_esperados": st.column_config.NumberColumn("Boletos", format="%d"),
+                    "valor_total": st.column_config.NumberColumn("Valor da NF", format="R$ %.2f"),
+                    "a_cobrar": st.column_config.NumberColumn("A cobrar (duplicatas)", format="R$ %.2f")}
+                # 08/12 (usuário): "preciso poder marcar com OK esses pendentes: será gerado em outro banco e não terá o
+                # CNAB". Caixa OK na própria lista (antes só no fim da aba e só neste computador); vale também para quem
+                # tem a permissão do financeiro (conferir_pagamentos). Mesmo registro de antes (conferencias_manuais, tipo
+                # cnab): a NF sai da lista e da conta; desfazer no fim da aba.
+                from utils.portal import pode as _pode, usuario as _usuario
+                if esta_maquina() or _pode("conferir_pagamentos"):
+                    import hashlib
+                    tab_ok = faltando.copy()
+                    tab_ok.insert(0, "ok", False)
+                    # chave muda com a lista: a marcação de uma linha nunca cai em outra (lição de 07/12, Agendamentos)
+                    ch_ok = hashlib.sha1(",".join(str(int(n)) for n in tab_ok["numero"]).encode()).hexdigest()[:10]
+                    editado = st.data_editor(
+                        tab_ok, hide_index=True, width="stretch", key=f"cnab_ok_{ch_ok}",
+                        disabled=[c for c in tab_ok.columns if c != "ok"],
+                        column_config={"ok": st.column_config.CheckboxColumn(
+                            "OK", help="Marque as NFs cujo boleto foi (ou será) gerado fora do CNAB, ex.: em outro banco."),
+                            **colunas_falt})
+                    marcadas_ok = [int(n) for n in editado.loc[editado["ok"], "numero"]]
+                    m1, m2 = st.columns([3, 1])
+                    motivo_ok = m1.text_input("Motivo", value="Boleto gerado em outro banco (sem CNAB)", key="cnab_ok_motivo")
+                    m2.write("")
+                    if m2.button(f"✅ Marcar OK ({len(marcadas_ok)})", key="cnab_ok_btn", disabled=not marcadas_ok,
+                                 type="primary"):
+                        with closing(get_connection()) as conn_rw:
+                            saude.marcar_conferido(conn_rw, "cnab", marcadas_ok, motivo_ok,
+                                                   (_usuario() or {}).get("login", ""))
+                        pendencias.contar_agora.clear()
+                        st.toast(f"{len(marcadas_ok)} NF(s) marcadas como OK: saem da lista.", icon="✅")
+                        st.rerun()
+                    st.caption("Marcou errado? Desfaça em \"Marcar como conferido (OK)\", no fim desta aba.")
+                else:
+                    st.dataframe(faltando, hide_index=True, width="stretch", column_config=colunas_falt)
+                    st.caption("Boleto gerado fora do CNAB? Quem tem a permissão do financeiro marca OK aqui.")
                 # 25/11 (usuário): mensagem pronta (ícone de copiar no canto do quadro). 26/11: quem gera a remessa é outra
                 # pessoa; a mensagem lista, por dia, os boletos impressos para ela conferir se já entraram no CNAB
                 st.markdown("**Mensagem para quem gera a remessa** (copiar): boletos impressos que ainda não estão em "
@@ -510,7 +576,8 @@ if "cnab" in abas:
             })
             _bloco_conferido("cnab", [int(n) for n in problemas["nf"]]
                              + ([int(n) for n in faltando["numero"]] if faltando is not None else []),
-                             "Boleto gerado direto no banco (fora do CNAB), parcelas certas...")
+                             "Boleto gerado direto no banco (fora do CNAB), parcelas certas...",
+                             permissao="conferir_pagamentos")
 
 
 if "pedido_nf" in abas:
@@ -526,6 +593,8 @@ if "pedido_nf" in abas:
             f"Confere NFs a partir de {saude.VALIDAR_DESDE[8:10]}/{saude.VALIDAR_DESDE[5:7]} (antes disso a pasta "
             "PEDIDOS não tinha todos os pedidos)."
         )
+        ir_para("faturamento/Faturar", "🧾 Abrir o Faturar (ficha do pedido e Fila de pedidos)",
+                "Na ficha: pedido, NF ligada e \"Marcar como faturado\"; na Fila: baixar o pedido de novo.")
         pnf = d["pedidos_nf"]
         abertas = pnf[pnf["situacao"].isin([saude.PEDIDO_DIFERENTE, saude.PEDIDO_NAO_BAIXADO])]
         baixando = pnf[pnf["situacao"] == saude.PEDIDO_BAIXANDO]

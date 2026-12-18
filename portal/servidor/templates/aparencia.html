@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}Aparência{% endblock %}
+{% block cabeca %}<script src="/static/tema.js" defer></script>{% endblock %}
+{% block corpo %}
+<h1>Aparência</h1>
+<p class="sub">A cor de destaque é sua: vale em qualquer computador em que você entrar e não muda nada para os outros.
+Verde, âmbar e o vermelho de erro continuam iguais em todos os temas.</p>
+{% if salvo == '1' %}<p class="ok" role="status">✓ Tema salvo.</p>{% elif salvo == 'padrao' %}<p class="ok" role="status">✓ Voltou ao tema padrão (Nexo Ops).</p>{% endif %}
+{% if erro %}<p class="erro" role="alert">✕ {{ erro }}</p>{% endif %}
+
+<form method="post" class="cartao aparencia" id="form-tema">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <fieldset>
+    <legend>Cor de destaque <span class="previa-aviso" id="previa-aviso" hidden>prévia: ainda não salva</span></legend>
+    <div class="amostras">
+      {% for p in presets %}
+      <label class="amostra">
+        <input type="radio" name="tema" value="{{ p.id }}" aria-label="{{ p.nome }}"{% if pref.destaque == p.id %} checked{% endif %}>
+        <span class="faixa faixa-{{ p.id }}" aria-hidden="true"></span>
+        <span>{{ p.nome }}</span>
+      </label>
+      {% endfor %}
+      <label class="amostra">
+        <input type="radio" name="tema" value="personalizado" aria-label="Personalizado"{% if pref.destaque.startswith('#') %} checked{% endif %}>
+        <span class="faixa faixa-pers" aria-hidden="true"></span>
+        <span>Personalizado</span>
+      </label>
+    </div>
+    <label class="linha cor-pers">Cor personalizada
+      <input type="color" name="cor" id="cor-pers" value="{{ personalizada }}">
+      <small>se a cor for escura ou clara demais, o sistema ajusta a luminosidade até ler bem</small>
+    </label>
+  </fieldset>
+  <label class="linha"><input type="checkbox" name="efeitos" value="1"{% if pref.efeitos %} checked{% endif %}> Efeitos visuais na tela inicial (esfera animada e brilhos)</label>
+  <p class="nota">Contraste do tema salvo: texto em destaque {{ medida.destaque }}:1, texto secundário {{ medida.texto_fraco }}:1, texto do botão {{ medida.botao }}:1 (mínimo 4,5:1); cor cheia {{ medida.cheia }}:1 (mínimo 3:1).
+  Claro ou escuro continua no rodapé de qualquer tela.</p>
+  <div class="acoes">
+    <button type="submit">Salvar tema</button>
+    <button type="submit" name="acao" value="padrao" class="perigo">Voltar ao padrão</button>
+    <a class="botao-secundario" href="/aparencia">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

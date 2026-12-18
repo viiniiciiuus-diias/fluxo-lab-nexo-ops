@@ -42,6 +42,7 @@ PASTAS = {
     "cce": FAT / "CARTA DE CORREÇÃO", "consulta": FAT / "ITENS PARA CONSULTA", "fitora": FAT / "NOTAS FITORA",
     "canhotos": FAT / "CANHOTOS ASSINADOS", "romaneios": FAT / "ROMANEIO DE ENTREGA",
     "boletos": REC / "BOLETOS", "cnab": REC / "ARQUIVOS CNAB",
+    "devolucoes": FAT / "NOTAS DEVOLUÇÃO CLIENTE",
 }
 ESTOQUE_PLANILHA = DEMO / "estoque" / "MAPA DO ESTOQUE (DEMO).xlsx"
 DB_FATURAMENTO = RAIZ / "analise_faturamento" / "data" / "faturamento.db"
@@ -151,33 +152,35 @@ TRANSPORTADORAS = {  # curto: (razão social no XML, CNPJ, UFs atendidas)
 NOSSO_CARRO_XML = ("NEXO OPS DISTRIBUIDORA LTDA", CNPJ_MATRIZ)
 CORREIOS_XML = ("EMPRESA BRASILEIRA DE CORREIOS E TELEGRAFOS", "34028316000103")  # CNPJ público dos Correios
 
+# Código = PA + grupo (2 dígitos) + sigla da marca + número, como no sistema real: 29 = Whey, 17 = Creatina... (17/12: os
+# grupos seguem os da página Produtos, utils/produtos.GRUPOS_SUGERIDOS; as marcas fictícias estão em MARCAS_SUGERIDAS).
 PRODUTOS = [  # (código, descrição, NCM, preço unitário, unidade)
-    ("PA01LUM.0001", "WHEY PROTEIN CONCENTRADO 900G BAUNILHA", "21061000", 89.90, "UN"),
-    ("PA01LUM.0002", "WHEY PROTEIN CONCENTRADO 900G CHOCOLATE", "21061000", 89.90, "UN"),
-    ("PA01LUM.0003", "WHEY PROTEIN ISOLADO REFIL 1,8KG", "21061000", 219.00, "UN"),
-    ("PA02LUM.0001", "CREATINA MONOHIDRATADA 300G", "29309099", 64.50, "UN"),
-    ("PA02LUM.0002", "CREATINA MONOHIDRATADA 1KG", "29309099", 179.00, "UN"),
-    ("PA03LUM.0001", "BARRA PROTEICA 45G CX 12 UN COOKIES", "19042000", 58.80, "CX"),
-    ("PA03LUM.0002", "BARRA PROTEICA 45G CX 12 UN AMENDOIM", "19042000", 58.80, "CX"),
-    ("PA04LUM.0001", "COLAGENO HIDROLISADO 250G FRUTAS", "35040090", 42.00, "UN"),
-    ("PA05LUM.0001", "PRE TREINO 300G FRUTAS VERMELHAS", "21069030", 74.90, "UN"),
-    ("PA06LUM.0001", "BCAA 2:1:1 120 CAPSULAS", "21069030", 39.90, "UN"),
-    ("PA07LUM.0001", "GLUTAMINA 300G", "29224290", 59.90, "UN"),
-    ("PA08LUM.0001", "PASTA DE AMENDOIM INTEGRAL 1KG", "20081100", 29.90, "UN"),
-    ("PA08LUM.0002", "PASTA DE AMENDOIM COM WHEY 500G", "20081100", 24.90, "UN"),
-    ("PA09LUM.0001", "ISOTONICO EM PO 900G LIMAO", "21069010", 34.90, "UN"),
-    ("PA10ORL.0001", "MULTIVITAMINICO 60 CAPSULAS", "21069030", 27.90, "UN"),
-    ("PA10ORL.0002", "OMEGA 3 120 CAPSULAS", "15042000", 44.90, "UN"),
-    ("PA10ORL.0003", "VITAMINA D3 2000UI 60 CAPSULAS", "21069030", 22.90, "UN"),
-    ("PA10ORL.0004", "MAGNESIO DIMALATO 60 CAPSULAS", "21069030", 31.90, "UN"),
-    ("PA11ORL.0001", "TERMOGENICO 60 CAPSULAS", "21069030", 49.90, "UN"),
-    ("PA11ORL.0002", "CAFEINA 210MG 120 CAPSULAS", "21069030", 26.90, "UN"),
-    ("PA12VRD.0001", "ALBUMINA 500G", "35021900", 32.90, "UN"),
-    ("PA12VRD.0002", "HIPERCALORICO 3KG MORANGO", "21069030", 99.90, "UN"),
-    ("PA13VRD.0001", "BEBIDA PROTEICA 250ML CX 12 UN", "22029900", 83.40, "CX"),
-    ("PA13VRD.0002", "GRANOLA PROTEICA 500G", "19041000", 21.90, "UN"),
-    ("PA14VRD.0001", "SNACK PROTEICO 40G CX 10 UN", "19059090", 45.00, "CX"),
-    ("PA14VRD.0002", "PANQUECA PROTEICA 500G", "19019090", 36.90, "UN"),
+    ("PA29LUM.0001", "WHEY PROTEIN CONCENTRADO 900G BAUNILHA", "21061000", 89.90, "UN"),
+    ("PA29LUM.0002", "WHEY PROTEIN CONCENTRADO 900G CHOCOLATE", "21061000", 89.90, "UN"),
+    ("PA28LUM.0001", "WHEY PROTEIN ISOLADO REFIL 1,8KG", "21061000", 219.00, "UN"),
+    ("PA17LUM.0001", "CREATINA MONOHIDRATADA 300G", "29309099", 64.50, "UN"),
+    ("PA17LUM.0002", "CREATINA MONOHIDRATADA 1KG", "29309099", 179.00, "UN"),
+    ("PA13LUM.0001", "BARRA PROTEICA 45G CX 12 UN COOKIES", "19042000", 58.80, "CX"),
+    ("PA13LUM.0002", "BARRA PROTEICA 45G CX 12 UN AMENDOIM", "19042000", 58.80, "CX"),
+    ("PA16LUM.0001", "COLAGENO HIDROLISADO 250G FRUTAS", "35040090", 42.00, "UN"),
+    ("PA22LUM.0001", "PRE TREINO 300G FRUTAS VERMELHAS", "21069030", 74.90, "UN"),
+    ("PA11LUM.0001", "BCAA 2:1:1 120 CAPSULAS", "21069030", 39.90, "UN"),
+    ("PA11LUM.0002", "GLUTAMINA 300G", "29224290", 59.90, "UN"),
+    ("PA20LUM.0001", "PASTA DE AMENDOIM INTEGRAL 1KG", "20081100", 29.90, "UN"),
+    ("PA20LUM.0002", "PASTA DE AMENDOIM COM WHEY 500G", "20081100", 24.90, "UN"),
+    ("PA15LUM.0001", "ISOTONICO EM PO 900G LIMAO", "21069010", 34.90, "UN"),
+    ("PA27ORL.0001", "MULTIVITAMINICO 60 CAPSULAS", "21069030", 27.90, "UN"),
+    ("PA27ORL.0002", "OMEGA 3 120 CAPSULAS", "15042000", 44.90, "UN"),
+    ("PA27ORL.0003", "VITAMINA D3 2000UI 60 CAPSULAS", "21069030", 22.90, "UN"),
+    ("PA27ORL.0004", "MAGNESIO DIMALATO 60 CAPSULAS", "21069030", 31.90, "UN"),
+    ("PA26ORL.0001", "TERMOGENICO 60 CAPSULAS", "21069030", 49.90, "UN"),
+    ("PA26ORL.0002", "CAFEINA 210MG 120 CAPSULAS", "21069030", 26.90, "UN"),
+    ("PA24VRD.0001", "ALBUMINA 500G", "35021900", 32.90, "UN"),
+    ("PA19VRD.0001", "HIPERCALORICO 3KG MORANGO", "21069030", 99.90, "UN"),
+    ("PA23VRD.0001", "BEBIDA PROTEICA 250ML CX 12 UN", "22029900", 83.40, "CX"),
+    ("PA32VRD.0001", "GRANOLA PROTEICA 500G", "19041000", 21.90, "UN"),
+    ("PA32VRD.0002", "SNACK PROTEICO 40G CX 10 UN", "19059090", 45.00, "CX"),
+    ("PA30VRD.0001", "PANQUECA PROTEICA 500G", "19019090", 36.90, "UN"),
 ]
 MARCAS = {"LUM": "NEXO OPS NUTRI", "ORL": "ORLA VIDA", "VRD": "VERDANA"}
 CONDICOES = [  # (código, descrição, gera boleto, parcelas, tPag)
@@ -876,7 +879,7 @@ def _caminhos_python():
 
 def dados_faturamento(notas):
     """O que no dia a dia é colado/digitado no Faturar e na Separação: fila de pedidos e caixas da separação."""
-    from dashboard.utils import fila_pedidos, separacao
+    from dashboard.utils import fila_pedidos, liberacoes, separacao
     from dashboard.utils.db import get_connection
 
     abertos = []
@@ -922,11 +925,92 @@ def dados_faturamento(notas):
                                            envio=rnd.choice(["NOSSO CARRO", "TRANSPORTADORA"]))
                 separacao.registrar_separacao(conn, [numero], ini, ini + timedelta(minutes=25), entregue=True,
                                               por="logistica.demo", agora=ini + timedelta(minutes=30))
+            # 17/12: liberação pelo portal (página Liberação de pedidos); os já separados com o ciente da logística
+            liberacoes.liberar(conn, [numero], "B2B", "entregar até sexta" if k == 12 else "", urgente=(k == 13),
+                               por="faturamento.demo", agora=datetime.combine(dia, time(9, 10)))
+            if k < 9 and dia < HOJE:
+                liberacoes.dar_ciente(conn, [numero], por="logistica.demo")
             abertos.append(p)
         conn.commit()
     # a importação lê os PDFs dos pedidos novos
     importar_faturamento()
+    painel_inicio()
     return abertos
+
+
+def painel_inicio():
+    """17/12: retrato da tela inicial do portal ("centro de comando"), o mesmo que a importação automática grava."""
+    env = dict(os.environ, PYTHONUTF8="1", DEMO_REDE=str(DEMO / "rede"), CR_SEM_LOGIN="1")
+    r = subprocess.run([sys.executable, "-m", "scripts.painel_inicio"], cwd=RAIZ / "analise_faturamento", env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        print("Retrato da tela inicial não gravado:", (r.stderr or "")[-800:])
+
+
+PAINEL_EXEMPLO = RAIZ / "demo" / "painel_inicio_exemplo.json"
+PAINEL_INICIO = RAIZ / "analise_faturamento" / "data" / "painel_inicio.json"
+
+
+def painel_inicio_exemplo():
+    """17/12: portal publicado sozinho (Render, --so-portal) não tem o banco do faturamento para montar a tela inicial.
+    Usa o retrato fictício guardado em demo/, com todas as datas andadas até hoje (a forma do mês continua a mesma)."""
+    import json
+    import re
+
+    if PAINEL_INICIO.exists() or not PAINEL_EXEMPLO.exists():
+        return
+    d = json.loads(PAINEL_EXEMPLO.read_text(encoding="utf-8"))
+    passo = HOJE - date.fromisoformat(d["dia"])
+    data_re = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+    def andar(v):
+        if isinstance(v, dict):
+            return {andar(k): andar(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [andar(x) for x in v]
+        if isinstance(v, str):
+            return data_re.sub(lambda m: (date.fromisoformat(m.group()) + passo).isoformat(), v)
+        return v
+
+    d = andar(d)
+    anterior = HOJE.replace(day=1) - timedelta(days=1)
+    d["numeros"]["mes_anterior"] = f"{anterior:%Y-%m}"
+    d["gerado_em"] = AGORA.isoformat(timespec="seconds")
+    if isinstance(d.get("atualizacao"), dict):
+        d["atualizacao"].update(ultima_ok=d["gerado_em"], minutos_desde_ok=0, alerta=None)
+    PAINEL_INICIO.parent.mkdir(parents=True, exist_ok=True)
+    PAINEL_INICIO.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+
+def notas_devolucao_cliente(notas):
+    """17/12: NF-e de devolução emitidas pelos CLIENTES (página Devoluções > Notas de devolução do cliente): uma total
+    e uma parcial, cada uma apontando (refNFe) para uma venda fictícia. Nenhuma tem tratamento registrado."""
+    r = random.Random(91)
+    vendas = [n for n in notas if n["tipo"] == "venda" and not n["cancelada"] and n["dest"].get("cnpj")
+              and 20 <= (HOJE - n["data"]).days <= 60 and len(n["itens"]) >= 2]
+    PASTAS["devolucoes"].mkdir(parents=True, exist_ok=True)
+    for k, n in enumerate(r.sample(vendas, 2)):
+        itens = n["itens"] if k == 0 else n["itens"][:1]          # 1ª total, 2ª parcial
+        numero, dia = 4100 + r.randint(1, 800), util_depois(n["data"], r.randint(8, 15))
+        cnpj = n["dest"]["cnpj"]
+        ch = chave_nfe(numero, dia, cnpj)
+        cfop = "5202" if n["uf"] == "SP" else "6202"
+        det = "".join(
+            f'<det nItem="{i}"><prod><cProd>{it["codigo"]}</cProd><xProd>{it["descricao"]}</xProd><CFOP>{cfop}</CFOP>'
+            f'<qCom>{it["qtd"]:.4f}</qCom><vProd>{it["total"]:.2f}</vProd></prod></det>' for i, it in enumerate(itens, 1))
+        total = round(sum(it["total"] for it in itens), 2)
+        emi = f"{dia:%Y-%m-%d}T10:30:00-03:00"
+        xml = (f'<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="{NS}" versao="4.00"><NFe xmlns="{NS}">'
+               f'<infNFe Id="NFe{ch}" versao="4.00"><ide><natOp>DEVOLUCAO DE MERCADORIA</natOp><serie>1</serie>'
+               f'<nNF>{numero}</nNF><dhEmi>{emi}</dhEmi><tpNF>1</tpNF><finNFe>4</finNFe>'
+               f'<NFref><refNFe>{n["chave"]}</refNFe></NFref></ide>'
+               f'<emit><CNPJ>{cnpj}</CNPJ><xNome>{n["dest"]["nome"]}</xNome></emit>'
+               f'<dest><CNPJ>{CNPJ_MATRIZ}</CNPJ><xNome>NEXO OPS DISTRIBUIDORA LTDA</xNome></dest>{det}'
+               f'<total><ICMSTot><vProd>{total:.2f}</vProd><vNF>{total:.2f}</vNF></ICMSTot></total></infNFe></NFe>'
+               f'<protNFe versao="4.00"><infProt><chNFe>{ch}</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>')
+        arq = PASTAS["devolucoes"] / f"NFD {numero} - REF. NFE {n['numero']}.xml"
+        arq.write_text(xml, encoding="utf-8")
+        antigo(arq, datetime.combine(dia, time(11, 0)))
 
 
 def dados_fretes(notas, abertos):
@@ -1050,7 +1134,7 @@ def dados_fretes(notas, abertos):
     for n in rnd.sample(candidatas, min(9, len(candidatas))):
         tipo = rnd.choice([t for t in tipos if t != "Outro"])
         oid = ocorrencias.registrar(conn_o, n["curta"], tipo, util_depois(n["data"], 3), nf=n["numero"],
-                                    pedido=n["pedido"], descricao=f"{tipo} na entrega para {n['cliente']['cidade']}/{n['uf']}",
+                                    pedido=n["pedido"], descricao=f"{tipo} na entrega para {n['dest']['cidade']}/{n['uf']}",
                                     prejuizo=round(rnd.uniform(80, 900), 2) if rnd.random() < 0.6 else None)
         if rnd.random() < 0.7:
             ocorrencias.adicionar_evento(conn_o, oid, "Transportadora respondeu e abriu chamado interno",
@@ -1127,6 +1211,7 @@ def main(argv=None):
             planilha_estoque()
             _caminhos_python()
             dados_portal()
+        painel_inicio_exemplo()
         print("Portal de demonstração pronto.", flush=True)
         return
     if DB_FATURAMENTO.exists() and DB_COTACOES.exists() and DB_PORTAL.exists() and not args.refazer:
@@ -1147,6 +1232,7 @@ def main(argv=None):
     planilha_fretes(notas)
     planilha_estoque()
     planilhas_financeiro(notas)
+    notas_devolucao_cliente(notas)
     print("Arquivos da rede de demonstração gravados; importando pelo próprio sistema...")
     importar_faturamento()
     _caminhos_python()

@@ -9,12 +9,13 @@ st.set_page_config(page_title="Bonificações", page_icon="🎁", layout="wide")
 from utils.auth import require_login
 from utils.data_loader import carregar_dados
 from utils.filters import aplicar_filtros
-from utils.operation_pages import render_operacao_page
+from utils.operation_pages import cabecalho_operacao, render_operacao_page
 
 
 require_login("bonificacoes")
 
 notas, itens, _, _ = carregar_dados()
+cabecalho_operacao("Bonificações")   # 14/12: cabeçalho, depois a barra de filtros
 notas, itens, _ = aplicar_filtros(notas, itens)
 
-render_operacao_page("Bonificações", "BONIFICACAO", "Total bonificado", notas, itens)
+render_operacao_page("Bonificações", "BONIFICACAO", "Total bonificado", notas, itens, cabecalho=False)

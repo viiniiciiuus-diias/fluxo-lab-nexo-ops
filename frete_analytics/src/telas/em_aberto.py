@@ -77,13 +77,12 @@ def lembrete_descontos(transportadoras):
 def colar_resposta(pedido, transportadoras):
     """Cola a mensagem da transportadora: o sistema lê valor e prazo; você confere e salva."""
     chave = f"lido_{pedido}"
-    # 23/11 (usuário): depois de salvar, o quadro volta vazio para colar a próxima resposta. O Streamlit
-    # não deixa mudar um campo já desenhado: o Salvar só marca, e aqui (antes do campo) ele é esvaziado.
-    if st.session_state.pop(f"limpar_{pedido}", False):
-        for k in (f"txt_{pedido}", f"quem_{pedido}", f"val_{pedido}", f"prz_{pedido}"):
-            st.session_state.pop(k, None)
-    with st.form(f"form_ler_{pedido}", border=False):
-        texto = st.text_area("Colar a resposta da transportadora (WhatsApp)", key=f"txt_{pedido}", height=90,
+    # 23/11 (usuário): depois de salvar, o quadro volta vazio para colar a próxima resposta. 10/12: tirar o valor
+    # da memória não bastava (o navegador devolvia o texto antigo); agora cada salvamento troca o nome dos campos
+    # (n), e o campo novo nasce vazio.
+    n = st.session_state.get(f"colar_n_{pedido}", 0)
+    with st.form(f"form_ler_{pedido}_{n}", border=False):
+        texto = st.text_area("Colar a resposta da transportadora (WhatsApp)", key=f"txt_{pedido}_{n}", height=90,
                              placeholder="ex.: Kronos: frete R$ 1.234,56, prazo 5 dias úteis")
         if st.form_submit_button("Ler resposta") and texto.strip():
             st.session_state[chave] = resposta.ler(texto, transportadoras)
@@ -93,15 +92,15 @@ def colar_resposta(pedido, transportadoras):
     if lido["valor"] is None and lido["prazo"] is None:
         st.warning("Não achei valor nem prazo nessa mensagem: digite na tabela abaixo.")
         return
-    formulario = st.form(f"form_lido_{pedido}")
+    formulario = st.form(f"form_lido_{pedido}_{n}")
     c1, c2, c3, c4 = formulario.columns([2, 1, 1, 1])
     sugerida = lido["transportadora"] if lido["transportadora"] in transportadoras else None
-    quem = c1.selectbox("Transportadora", transportadoras, key=f"quem_{pedido}",
+    quem = c1.selectbox("Transportadora", transportadoras, key=f"quem_{pedido}_{n}",
                         index=transportadoras.index(sugerida) if sugerida else 0,
                         help="Achada pelo nome na mensagem; confira.")
-    valor = c2.number_input("Valor (R$)", min_value=0.0, step=0.01, format="%.2f", key=f"val_{pedido}",
+    valor = c2.number_input("Valor (R$)", min_value=0.0, step=0.01, format="%.2f", key=f"val_{pedido}_{n}",
                             value=float(lido["valor"] or 0.0))
-    prazo = c3.number_input("Prazo (dias)", min_value=0, step=1, key=f"prz_{pedido}", value=int(lido["prazo"] or 0))
+    prazo = c3.number_input("Prazo (dias)", min_value=0, step=1, key=f"prz_{pedido}_{n}", value=int(lido["prazo"] or 0))
     if len(lido["valores"]) > 1:
         formulario.caption("Valores na mensagem: " + ", ".join(brl(v) for v in lido["valores"])
                            + ". Escolhi o total (ou o frete); troque se precisar.")
@@ -110,7 +109,7 @@ def colar_resposta(pedido, transportadoras):
             with registro.conectar() as conn:
                 registro.anotar(conn, pedido, quem, registro.RESPONDEU, valor or None, prazo or None)
             st.session_state.pop(chave, None)
-            st.session_state[f"limpar_{pedido}"] = True
+            st.session_state[f"colar_n_{pedido}"] = n + 1
             st.session_state["cot_msg"] = f"Pedido {pedido}: resposta da {quem} salva ({brl(valor)}, {prazo} dias)."
             st.rerun()
         except ValueError as erro:
@@ -284,6 +283,10 @@ def juntar_pedidos(pedido, juntos):
                 st.rerun()
 
 
+def _lembrar_aberta(pedido):
+    st.session_state[f"cot_aberta_{pedido}"] = bool(st.session_state.get(f"exp_cot_{pedido}"))
+
+
 def editor(cot, aberto):
     pedido = cot["pedido"]
     cliente = NOMES.get(int(pedido)) or "cliente ?"
@@ -292,7 +295,18 @@ def editor(cot, aberto):
     juntos = sorted(p_ for p_, pr in JUNTAS.items() if pr == int(pedido))
     if juntos:
         titulo += " · 🔗 junto: " + ", ".join(map(str, juntos))
-    with st.expander(titulo, expanded=aberto):
+    # 10/12 (usuário: "clico em Ler resposta e o formulário fecha, tenho que subir e abrir de novo"): sem chave, o
+    # expander só lembra que estava aberto no navegador, e qualquer coisa que aparece acima dele (a mensagem verde
+    # de "salvo", um aviso) faz o Streamlit redesenhá-lo fechado. Com chave e on_change="rerun", quem guarda
+    # aberto/fechado é o servidor (session_state). E o conteúdo de quem está fechado nem roda (página mais leve).
+    # O título muda quando uma resposta é salva ("1 de 3" -> "2 de 3 responderam") e o Streamlit trata como caixa
+    # nova (volta ao `expanded`): por isso aberto/fechado também fica em cot_aberta_<pedido>.
+    lembrar = f"cot_aberta_{pedido}"
+    caixa = st.expander(titulo, expanded=aberto or st.session_state.get(lembrar, False), key=f"exp_cot_{pedido}",
+                        on_change=_lembrar_aberta, args=(pedido,))
+    with caixa:
+        if not caixa.open:
+            return
         juntar_pedidos(pedido, juntos)
         with registro.conectar() as conn:
             props = registro.propostas(conn, pedido)
@@ -365,7 +379,8 @@ def corrigir_valor(cot):
         resp = [p_ for p_ in registro.propostas(conn, cot["pedido"]) if p_["situacao"] == registro.RESPONDEU]
         gravada = registro.ja_gravada(conn, cot["pedido"])
         hist = [e for e in registro.edicoes(conn, cot["pedido"]) if e["campo"].startswith(("valor ", "prazo "))]
-    with st.expander(f"✏️ Corrigir o valor do frete (pedido {cot['pedido']})", expanded=True):
+    with st.expander(f"✏️ Corrigir o valor do frete (pedido {cot['pedido']})", expanded=True,
+                     key=f"exp_corr_{cot['pedido']}", on_change="rerun"):
         if not resp:
             st.caption("Nenhuma transportadora respondeu com valor ainda: anote a resposta na cotação.")
             return
@@ -432,6 +447,37 @@ def _pedidos_com_nf(desde):
         return atualizador.pedidos_com_nf(conn_fat, conn_cot, desde)
 
 
+def _lembrar_semnf(pedido):
+    st.session_state[f"semnf_aberta_{pedido}"] = bool(st.session_state.get(f"exp_semnf_{pedido}"))
+
+
+def _escolha(pedido, resp, escolhida):
+    """15/12 (usuário): marcar a transportadora escolhida antes da NF; o Faturar mostra. A planilha de fretes continua
+    usando a transportadora da NF (XML/CC-e)."""
+    if not pode_gravar:
+        if escolhida:
+            st.caption(f"Escolhida: **{escolhida}**.")
+        return
+    nomes = [p["transportadora"] for p in resp]
+    c1, c2, c3 = st.columns([2, 1.3, 1.3], vertical_alignment="bottom")
+    quem = c1.selectbox("Transportadora escolhida", nomes, key=f"esc_{pedido}",
+                        index=nomes.index(escolhida) if escolhida in nomes else 0,
+                        format_func=lambda n: next(f"{n} · {brl(p['valor'])} · {p['prazo']} dias"
+                                                   for p in resp if p["transportadora"] == n))
+    if c2.button("✅ Escolher", key=f"esc_ok_{pedido}", type="primary", disabled=quem == escolhida,
+                 help="Marca esta transportadora como a escolhida para o pedido", width="stretch"):
+        with registro.conectar() as conn:
+            registro.escolher(conn, pedido, quem)
+        st.session_state["cot_msg"] = f"Pedido {pedido}: {quem} marcada como escolhida."
+        st.rerun()
+    if escolhida and c3.button("↩️ Desmarcar", key=f"esc_des_{pedido}", width="stretch"):
+        with registro.conectar() as conn:
+            registro.desfazer_escolha(conn, pedido)
+        st.session_state["cot_msg"] = f"Pedido {pedido}: escolha desmarcada ({escolhida})."
+        st.rerun()
+    st.caption("Aparece no Faturar, na coluna Cotação. Na planilha de fretes vale a transportadora que sair na NF.")
+
+
 if respondidas:
     from cotacao import atualizador as _atu
     try:
@@ -447,28 +493,39 @@ if respondidas:
         else:
             # 24/11 (usuário): uma linha que abre, igual às cotações abaixo, só com transportadora, valor e prazo
             vols = {int(c["pedido"]): c.get("volumes") for c in respondidas}
+            escolhidas = {int(c["pedido"]): c.get("escolhida") for c in respondidas}     # 15/12
             with registro.conectar() as _c:
                 _extras = registro.total_custos(_c)
                 _todas = {int(r.pedido): registro.propostas(_c, int(r.pedido)) for r in sem_nf.itertuples()}
             for r in sem_nf.itertuples():
                 ped = int(r.pedido)
-                titulo = (f"Pedido {ped} · {NOMES.get(ped) or 'cliente ?'} · {r.cidade or ''}/{r.uf or ''} · "
+                escolhida = escolhidas.get(ped)
+                titulo = (("✅ " if escolhida else "") + f"Pedido {ped} · {NOMES.get(ped) or 'cliente ?'} · "
+                          f"{r.cidade or ''}/{r.uf or ''} · "
                           f"{vols.get(ped) or '?'} vol · cotada em {r.cotada_em:%d/%m} ({r.dias} dia(s)) · "
-                          f"{r.responderam} de {r.pedidas} responderam")
+                          + (f"escolhida: {escolhida}" if escolhida else f"{r.responderam} de {r.pedidas} responderam"))
                 _jj = sorted(p_ for p_, pr in JUNTAS.items() if pr == ped)      # 01/12: pedidos juntos
                 if _jj:
                     titulo += " · 🔗 junto: " + ", ".join(map(str, _jj))
-                with st.expander(titulo, expanded=False):
+                # 15/12: com chave (como as cotações de baixo), escolher não fecha a caixa
+                _lembrar = f"semnf_aberta_{ped}"
+                _caixa = st.expander(titulo, expanded=st.session_state.get(_lembrar, False), key=f"exp_semnf_{ped}",
+                                     on_change=_lembrar_semnf, args=(ped,))
+                with _caixa:
+                    if not _caixa.open:
+                        continue
                     resp = sorted([p for p in _todas[ped] if p["situacao"] == registro.RESPONDEU],
                                   key=lambda p: p["valor"])
                     if resp:
-                        st.dataframe(pd.DataFrame([{"Transportadora": p["transportadora"], "Valor": p["valor"],
+                        st.dataframe(pd.DataFrame([{"Escolhida": "✅" if p["transportadora"] == escolhida else "",
+                                                    "Transportadora": p["transportadora"], "Valor": p["valor"],
                                                     "Prazo (dias)": p["prazo"]} for p in resp]),
                                      hide_index=True, width="content", column_config={
                                          "Valor": st.column_config.NumberColumn(format="R$ %.2f"),
                                          "Prazo (dias)": st.column_config.NumberColumn(format="%d")})
                         if _extras.get(ped):
                             st.caption(f"+ {brl(_extras[ped])} de custos adicionais lançados nesta cotação.")
+                        _escolha(ped, resp, escolhida)
                     else:
                         st.caption("Nenhuma transportadora respondeu com valor e prazo.")
             st.caption("Ninguém mais está aguardando resposta, mas o pedido ainda não tem NF (pela regra CNPJ + valor, "
@@ -504,7 +561,7 @@ for cot in respondidas[:30]:
         editor(cot, aberto=False)
 
 if canceladas:
-    with st.expander(f"Canceladas ({len(canceladas)})"):
+    with st.expander(f"Canceladas ({len(canceladas)})", key="exp_cot_canceladas", on_change="rerun"):
         for c in canceladas[:50]:
             col1, col2 = st.columns([4, 1])
             col1.write(f"Pedido {c['pedido']} · {NOMES.get(int(c['pedido'])) or 'cliente ?'} · "

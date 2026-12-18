@@ -267,16 +267,22 @@ def cotacoes_dos_pedidos(numeros):
             juntas = {n: p for n, p in _juntas(c).items() if n in numeros}        # 01/12
             consulta_ = sorted(set(numeros) | set(juntas.values()))
             marcas = ",".join("?" * len(consulta_))
+            _tem_escolha = ("escolhida" in {r[1] for r in c.execute("PRAGMA table_info(cotacoes)")}
+                            and {"transportadora", "valor"} <= {r[1] for r in c.execute("PRAGMA table_info(propostas)")})
+            escolha = ("c.escolhida, MAX(CASE WHEN p.transportadora = c.escolhida AND p.situacao = 'respondeu' "
+                       "THEN p.valor END)" if _tem_escolha else "NULL, NULL")
             linhas = c.execute(
                 f"""SELECT c.pedido, c.criada_em, c.cancelada_em, COUNT(p.id), SUM(p.situacao = 'respondeu'),
-                          SUM(p.situacao = 'aguardando')
+                          SUM(p.situacao = 'aguardando'), {escolha}
                    FROM cotacoes c LEFT JOIN propostas p ON p.pedido = c.pedido{exc} WHERE c.pedido IN ({marcas})
                    GROUP BY c.pedido""", consulta_).fetchall()
     except sqlite3.Error:
         return {}
+    # 15/12 (usuário): transportadora marcada como escolhida em Cotações > "Cotadas e ainda sem NF" (antes da NF)
     todas = {int(r[0]): {"criada_em": r[1],
                          "situacao": "cancelada" if r[2] else ("aguardando resposta" if (r[5] or 0) > 0 else "finalizada"),
-                         "pedidas": int(r[3] or 0), "responderam": int(r[4] or 0)} for r in linhas}
+                         "pedidas": int(r[3] or 0), "responderam": int(r[4] or 0),
+                         "escolhida": None if r[2] else r[6], "valor_escolhida": r[7]} for r in linhas}
     saida = {n: todas[n] for n in numeros if n in todas and n not in juntas}
     for n, p in juntas.items():          # 01/12: o juntado aponta para a cotação principal
         if p in todas:
@@ -292,6 +298,11 @@ def link_cotacao(numero, envio, cot):
     n = int(numero)
     if cot and cot.get("principal"):       # 01/12: pedido junto à cotação de outro
         return f"/fretes/Cotacoes?aba=aberto&pedido={cot['principal']}#🔗 Junto ao {cot['principal']}"
+    if cot and cot.get("escolhida"):       # 15/12: transportadora já escolhida na cotação (antes da NF)
+        valor = cot.get("valor_escolhida")
+        reais = (f" · R$ {valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+                 if valor is not None else "")
+        return f"/fretes/Cotacoes?aba=aberto&pedido={n}#✅ {cot['escolhida']}{reais}"
     if cot:
         return f"/fretes/Cotacoes?aba=aberto&pedido={n}#Ver ({cot['responderam']} de {cot['pedidas']} responderam)"
     if str(envio or "").upper() == "TRANSPORTADORA":
@@ -345,7 +356,7 @@ def propostas_do_pedido(numero):
                 return []
             exc = (" AND excluida_em IS NULL" if "excluida_em" in
                    {r[1] for r in c.execute("PRAGMA table_info(propostas)")} else "")
-            cols = ["transportadora", "situacao", "valor", "prazo"]
+            cols = ["transportadora", "situacao", "valor", "prazo", "escolhida"]     # escolhida: 15/12
             return [dict(zip(cols, r)) for r in c.execute(
                 f"SELECT {', '.join(cols)} FROM propostas WHERE pedido = ?{exc} ORDER BY valor IS NULL, valor",
                 (int(numero),))]

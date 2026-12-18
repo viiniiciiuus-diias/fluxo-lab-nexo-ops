@@ -20,10 +20,16 @@ diário oscila muito (um pedido grande dobra o dia) e que cada dia da semana tem
    mantém). Com só 6 meses para validar, os números são indicativos.
 3. **Carteira (informação antecipada).** Pedidos liberados e ainda sem NF são faturamento que já está a caminho; aparecem
    ao lado da previsão.
-Limites (ditos na tela): só ~9 meses de histórico (sem efeito de ano/sazonalidade anual), sem feriados no calendário
-(dia útil = segunda a sexta), e o futuro é parecido com os últimos 120 dias úteis.
+4. **Feriados (08/12).** Dia útil = segunda a sexta MENOS os feriados de `config/feriados.txt`. Antes o feriado contava como
+   dia útil: o dia tinha faturamento 0 (os 8 feriados de 2026 em dia de semana) e esse zero entrava no sorteio, puxando a
+   faixa para baixo; e o mês "tinha" um dia útil a mais. Teste no passado (mai-nov/26): erro no 5º dia útil 19,0% -> 17,5%;
+   10º igual; 15º 11,5% -> 11,7%. Correção de lógica; 7 meses não bastam para provar ganho, por isso as previsões passam a
+   ser gravadas (`utils/previsoes_db.py`) para medir o erro real daqui para frente.
+Limites (ditos na tela): só ~9 meses de histórico (sem efeito de ano/sazonalidade anual), e o futuro é parecido com os
+últimos 120 dias úteis.
 """
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -34,6 +40,30 @@ JANELA_DIAS_UTEIS = 120
 SIMULACOES = 5000
 SEMENTE = 42
 CORTES_BACKTEST = (5, 10, 15)
+# Muda quando a regra do modelo muda: o placar das previsões gravadas compara versões (08/12).
+VERSAO_MODELO = "mc-bootstrap-v2-feriados"
+CAMINHO_FERIADOS = Path(__file__).resolve().parents[2] / "config" / "feriados.txt"
+_feriados_cache = {}
+
+
+def feriados(caminho=None):
+    """Datas de `config/feriados.txt` (AAAA-MM-DD no começo da linha; # = comentário). Relido quando o arquivo muda.
+    Sem arquivo = nenhum feriado (volta ao segunda a sexta)."""
+    caminho = Path(caminho or CAMINHO_FERIADOS)
+    try:
+        marca = caminho.stat().st_mtime_ns
+    except OSError:
+        return pd.DatetimeIndex([])
+    if _feriados_cache.get(caminho, (None,))[0] != marca:
+        datas = []
+        for linha in caminho.read_text(encoding="utf-8").splitlines():
+            campo = linha.split("#", 1)[0].strip().split()
+            if campo:
+                d = pd.to_datetime(campo[0], format="%Y-%m-%d", errors="coerce")
+                if not pd.isna(d):
+                    datas.append(d.normalize())
+        _feriados_cache[caminho] = (marca, pd.DatetimeIndex(sorted(set(datas))))
+    return _feriados_cache[caminho][1]
 
 
 def serie_diaria(notas, itens):
@@ -46,18 +76,19 @@ def serie_diaria(notas, itens):
     cobrado = rel.valor_cobrado_por_nota(vendas, i)
     v = vendas.assign(valor=vendas["numero"].map(cobrado).astype(float), dia=vendas["data"].dt.normalize())
     por_dia = v.groupby("dia")["valor"].sum()
-    dias = pd.bdate_range(por_dia.index.min(), por_dia.index.max())
-    serie = por_dia.reindex(dias.union(por_dia.index), fill_value=0.0)
+    dias = dias_uteis(por_dia.index.min(), por_dia.index.max())
+    serie = por_dia.reindex(dias.union(por_dia.index), fill_value=0.0)   # feriado com venda continua na série
     return serie.astype(float)
 
 
 def dias_uteis(inicio, fim):
-    return pd.bdate_range(pd.Timestamp(inicio), pd.Timestamp(fim))
+    """Segunda a sexta, sem os feriados de `config/feriados.txt`."""
+    return pd.bdate_range(pd.Timestamp(inicio), pd.Timestamp(fim), freq="C", holidays=list(feriados()))
 
 
 def _pools(historico, janela=JANELA_DIAS_UTEIS):
     """Valores dos últimos `janela` dias úteis, separados por dia da semana (0 = segunda)."""
-    h = historico[historico.index.dayofweek < 5].tail(janela)
+    h = historico[(historico.index.dayofweek < 5) & ~historico.index.isin(feriados())].tail(janela)
     pools = {d: h[h.index.dayofweek == d].to_numpy() for d in range(5)}
     todos = h.to_numpy()
     return {d: (p if len(p) >= 4 else todos) for d, p in pools.items()}, todos
@@ -68,7 +99,7 @@ def humor_dos_meses(historico):
     Vazio se houver menos de 3 meses para comparar."""
     if historico.empty:
         return np.array([])
-    uteis = historico[historico.index.dayofweek < 5]
+    uteis = historico[(historico.index.dayofweek < 5) & ~historico.index.isin(feriados())]
     total = uteis.resample("MS").sum()
     dias = uteis.resample("MS").count()
     por_dia = (total / dias.replace(0, np.nan)).dropna()
@@ -101,7 +132,7 @@ def prever_mes(serie, hoje=None, **k):
     faturado = float(no_mes.sum())
     hoje_valor = float(serie.get(hoje, 0.0))
     historico = serie[serie.index < hoje]
-    futuros = dias_uteis(hoje, fim) if hoje.dayofweek < 5 else dias_uteis(hoje + pd.Timedelta(days=1), fim)
+    futuros = dias_uteis(hoje, fim)                      # hoje sábado, domingo ou feriado: já fica de fora
     sim = simular(historico, futuros, **k)
     if len(futuros) and futuros[0] == hoje:       # hoje: o simulado não pode ser menos do que já saiu
         sim[:, 0] = np.maximum(sim[:, 0] - hoje_valor, 0.0)
@@ -148,11 +179,18 @@ def backtest(serie, cortes=CORTES_BACKTEST, n=2000):
 
 
 def resumo_backtest(bt):
-    """{dia útil: (erro médio absoluto %, % dentro da faixa, nº de meses)}."""
+    """{dia útil: (WAPE %, % dentro da faixa, nº de meses)}. WAPE = soma dos erros ÷ soma do real (08/12; antes era a
+    média simples dos erros %, que pesa igual um mês pequeno e um grande)."""
     if bt.empty:
         return {}
-    return {int(c): (float(g["Erro %"].abs().mean()), float(g["Dentro da faixa"].mean() * 100), len(g))
+    return {int(c): (wape(g["Previsto (P50)"], g["Real"]), float(g["Dentro da faixa"].mean() * 100), len(g))
             for c, g in bt.groupby("Dia útil")}
+
+
+def wape(previsto, real):
+    """Erro absoluto somado ÷ real somado, em %."""
+    previsto, real = np.asarray(previsto, float), np.asarray(real, float)
+    return float(np.abs(previsto - real).sum() / real.sum() * 100) if real.sum() else float("nan")
 
 
 def carteira(conn, hoje=None):

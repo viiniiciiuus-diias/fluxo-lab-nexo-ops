@@ -25,7 +25,8 @@ from utils.acesso import esta_maquina  # noqa: E402
 from utils.portal import login_ligado, pode, usuario  # noqa: E402
 
 st.set_page_config(page_title="Agendamentos", page_icon="📅", layout="wide")
-st.title("Agendamentos de entrega")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Agendamentos de entrega")
 st.caption("Clientes que exigem agendamento: " + ", ".join(sorted(set(agendamentos.CLIENTES.values())))
            + " (todas as lojas). Ao salvar uma data, a situação \"A agendar\" vira \"Agendado\" sozinha. "
              "Atualize a situação, a data e a hora combinadas, o protocolo/senha "
@@ -93,7 +94,7 @@ def gravar(original, editado, chave, funcao, rotulo):
 def chave_editor(nome, numeros):
     """07/12 (defeito real): o st.data_editor guarda as edições pela POSIÇÃO da linha. Depois de salvar, a lista é
     reordenada (data agendada) e a edição antiga caía no pedido que passou a ocupar aquela posição: a OC e a data da loja
-    Lapa (334994) foram gravadas nos pedidos 334991 e 334968. A chave muda a cada gravação e sempre que a ordem das
+    Lapa (900994) foram gravadas nos pedidos 900991 e 900968. A chave muda a cada gravação e sempre que a ordem das
     linhas muda: edição de uma tabela antiga é descartada, nunca aplicada a outra linha."""
     import hashlib
     ordem = hashlib.sha1(",".join(str(int(n)) for n in numeros).encode()).hexdigest()[:10]
@@ -110,6 +111,7 @@ if busca and NUM_BUSCA is None:
     st.warning("Digite só o número do pedido ou da NF.")
 
 # 25/11 (item 10): NF emitida há 1+ dia útil ainda sem data combinada
+from utils import avisos as avisos_lateral  # noqa: E402
 from utils.avisos import nfs_sem_agendamento  # noqa: E402
 with agendamentos.conectar() as cc:
     sem_data = nfs_sem_agendamento(cc)
@@ -118,6 +120,31 @@ if not sem_data.empty:
                "\"A agendar\" ou \"Reagendar\"): "
                + ", ".join(f"NF {r.NF} ({r.CLIENTE.split()[0]} {r.BAIRRO or r.CIDADE}, {r.DIAS} dia(s))" for r in sem_data.itertuples())
                + ". Combine a entrega e salve a data na tabela \"Notas emitidas\".")
+
+# 15/12 (usuário): "estou deixando de enviar e não pode". Toda NF nova da Bazar Estrela fica aqui (e no menu lateral dos
+# dois painéis) até alguém marcar o e-mail como enviado. O sistema não envia nada.
+pode_email = esta_maquina() or pode("email_agendamento")
+with atualizador.conectar_faturamento() as cf, agendamentos.conectar() as cc:
+    _af = agendamentos.lista(cc, cf, desde=agendamentos.INICIO_AVISO_EMAIL, clientes=agendamentos.CLIENTES_EMAIL)
+    sem_email = agendamentos.emails_pendentes(cc, _af)
+if not sem_email.empty:
+    st.error(f"✉️ **E-mail não enviado: {len(sem_email)} NF(s) da Bazar Estrela.** "
+             + ", ".join(f"NF {r.NF} ({r.BAIRRO or r.CIDADE})" for r in sem_email.itertuples())
+             + ". Monte o e-mail em \"✉️ Rascunho do e-mail\" (no fim da página) e marque como enviado. "
+               "O aviso só sai quando alguém marcar.")
+    if pode_email:
+        with st.expander("✅ Marcar e-mail como enviado", key="exp_ag_email_marcar", on_change="rerun"):
+            rot_email = {r.NF: f"NF {r.NF} · {r.BAIRRO or r.CIDADE} · emitida {r.EMISSAO:%d/%m}"
+                         for r in sem_email.itertuples()}
+            marcar = st.multiselect("NFs com o e-mail já enviado", list(sem_email["NF"]),
+                                    format_func=lambda n: rot_email[n], key="ag_email_marcar_sel")
+            if st.button("✅ Marcar como enviado", key="ag_email_marcar_btn", type="primary", disabled=not marcar):
+                with agendamentos.conectar() as cc:
+                    n_env = agendamentos.marcar_email(cc, marcar, True, quem)
+                st.session_state.pop("ag_email_marcar_sel", None)
+                st.session_state["ag_msg"] = f"E-mail marcado como enviado em {n_env} NF(s)."
+                avisos_lateral.contar.clear()     # aviso do menu lateral recalcula já
+                st.rerun()
 
 # 17/11 (usuário): a Bazar Estrela agenda ANTES da NF. O agendamento é feito no pedido e a NF,
 # quando sair, herda o do pedido (até ter um próprio).
@@ -324,8 +351,29 @@ if esta_maquina() or pode("email_agendamento"):
             st.caption("No UOL: Novo e-mail → cole Para, Assunto e Corpo (ícone de copiar no canto de cada "
                        "quadro) → anexe a DANFE e o XML baixados (ou arraste da pasta que abriu). "
                        "O sistema não envia nada.")
+            # 15/12 (usuário): depois de enviar, marcar aqui tira a NF do aviso "E-mail não enviado"
+            if r["CNPJ"][:8] in agendamentos.CLIENTES_EMAIL:
+                with agendamentos.conectar() as cc:
+                    enviado = agendamentos.emails_enviados(cc).get(int(nf_email))
+                if enviado:
+                    em = enviado["registrado_em"]
+                    st.success(f"✅ E-mail da NF {nf_email} marcado como enviado em {em[8:10]}/{em[5:7]} {em[11:16]}"
+                               + (f" por {enviado['registrado_por']}" if enviado["registrado_por"] else "") + ".")
+                    if st.button("↩️ Não foi enviado (desfazer)", key=f"ag_email_desfazer_{nf_email}"):
+                        with agendamentos.conectar() as cc:
+                            agendamentos.marcar_email(cc, [nf_email], False, quem)
+                        st.session_state["ag_msg"] = f"NF {nf_email} voltou para \"e-mail não enviado\"."
+                        avisos_lateral.contar.clear()
+                        st.rerun()
+                elif st.button(f"✅ Enviei o e-mail da NF {nf_email}", key=f"ag_email_enviado_{nf_email}",
+                               type="primary"):
+                    with agendamentos.conectar() as cc:
+                        agendamentos.marcar_email(cc, [nf_email], True, quem)
+                    st.session_state["ag_msg"] = f"E-mail da NF {nf_email} marcado como enviado."
+                    avisos_lateral.contar.clear()
+                    st.rerun()
 
-with st.expander("Histórico de um pedido ou de uma NF"):
+with st.expander("Histórico de um pedido ou de uma NF", key="exp_ag_historico", on_change="rerun"):
     h1, h2 = st.columns(2)
     tipo_h = h1.radio("De", ["NF", "Pedido"], horizontal=True, key="ag_hist_tipo")
     opcoes = list(df["NF"]) if tipo_h == "NF" else sorted(

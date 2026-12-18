@@ -3,6 +3,7 @@ import plotly.express as px
 import streamlit as st
 
 from . import relatorios as rel
+from .visual import destacar_maior  # 08/12 (Traço Nexo Ops)
 from .ui import (
     aplicar_tema,
     estilizar_linha_suave,
@@ -95,8 +96,37 @@ def media_do_periodo(documentos, granularidade):
     return total / n, f"por mês · {n} mês(es) com faturamento"
 
 
+def projecao_anual(documentos, inicio_base=None, hoje=None):
+    """08/12 (usuário): "a média anual quando selecionar todos os meses". Decisão dele: PROJEÇÃO do ano = média mensal x 12,
+    só com MESES COMPLETOS: fica fora o mês em que o banco começa (fev/26 começa em 20/02) e o mês atual (em andamento).
+    O total do período continua com tudo. Devolve (valor ou None, texto de apoio)."""
+    docs = documentos.dropna(subset=["data"])
+    if docs.empty:
+        return None, "sem notas no período"
+    hoje = pd.Timestamp(hoje or pd.Timestamp.today()).normalize()
+    meses = pd.to_datetime(docs["data"]).dt.to_period("M")
+    fora = {hoje.to_period("M")}
+    if inicio_base is not None and not pd.isna(inicio_base):
+        ini = pd.Timestamp(inicio_base)
+        ini = ini.tz_localize(None) if ini.tzinfo else ini      # a data das notas vem com fuso
+        if ini.day > 1:
+            fora.add(ini.to_period("M"))
+    completos = meses[~meses.isin(fora)]
+    if completos.empty:
+        return None, "nenhum mês completo no período"
+    por_mes = docs.loc[completos.index, "valor_liquido"].groupby(completos).sum()
+    n = len(por_mes)
+    media = por_mes.mean()
+    nomes = "jan fev mar abr mai jun jul ago set out nov dez".split()
+    de, ate = por_mes.index.min(), por_mes.index.max()
+    faixa = f"{nomes[de.month - 1]}/{de.year % 100:02d}" + ("" if de == ate else f" a {nomes[ate.month - 1]}/{ate.year % 100:02d}")
+    return media * 12, f"média de {n} mês(es) completo(s) ({faixa}) x 12"
+
+
+@st.cache_data(ttl=120, show_spinner=False)
 def _condicoes_das_nfs():
-    """{nf: condição} e os códigos sem boleto (faturamento.db só leitura). None se o banco não responder."""
+    """{nf: condição} e os códigos sem boleto (faturamento.db só leitura). None se o banco não responder.
+    16/12: guardado 2 min (a página Vendas usa duas vezes: filtro e tabela por condição)."""
     import sqlite3
     from contextlib import closing
 
@@ -110,6 +140,24 @@ def _condicoes_das_nfs():
             return separacao.condicoes_das_nfs(conn, codigos), codigos
     except Exception:
         return None, codigos
+
+
+def _curva_abc_clientes(documentos):
+    """10/12 (usuário): curva ABC dos clientes pelo valor cobrado do período (um cliente = um CNPJ/CPF)."""
+    from . import curva_abc as ABC
+    st.subheader("Curva ABC de clientes")
+    cli = (documentos.assign(doc=documentos["documento_destinatario"].fillna("").astype(str))
+           .groupby("doc").agg(cliente=("destinatario", "first"), uf=("uf_dest", "first"),
+                               cidade=("cidade_dest", "first"), valor=("valor_liquido", "sum"),
+                               notas=("numero", "nunique")).reset_index())
+    res = ABC.resumo(ABC.classificar(cli, "valor"), "valor")
+    st.caption(ABC.frase(res, "clientes"))
+    caixa = st.expander("Ver o gráfico e a lista (com a classe de cada cliente)", key="exp_vendas_abc",
+                        on_change="rerun")
+    with caixa:
+        if caixa.open:          # só monta quando aberta (a página Vendas já é pesada)
+            ABC.mostrar(cli, "cliente", "valor", "clientes", "vendas_abc", colunas=["cidade", "uf", "notas"],
+                        column_config={"cliente": "Cliente", "cidade": "Cidade", "uf": "UF", "notas": "Notas"})
 
 
 def _por_condicao(documentos):
@@ -131,6 +179,7 @@ def _por_condicao(documentos):
         fig.update_layout(height=320, xaxis_title="Faturamento (valor cobrado)", margin=dict(l=10, r=130, t=20, b=30))
         fig.update_traces(textposition="outside", cliponaxis=False,
                           hovertemplate="<b>%{y}</b><br>R$ %{x:,.2f}<extra></extra>")
+        destacar_maior(fig)
         st.plotly_chart(fig, width="stretch")
     with col_b:
         st.dataframe(por_cond, hide_index=True, width="stretch", height=320, column_config={
@@ -143,11 +192,18 @@ def _por_condicao(documentos):
                + (f" {int(sem)} nota(s) sem pedido ligado." if sem else ""))
 
 
-def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, mostrar_total=False):
+def cabecalho_operacao(titulo):
+    """14/12: a página desenha o cabeçalho ANTES da barra de filtros (que fica no topo, logo abaixo dele)."""
+    page_header(titulo, f"Análise operacional de {titulo.lower()}.", "Análise Faturamento")
+
+
+def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, mostrar_total=False, inicio_base=None,
+                         cabecalho=True):
     inject_card_css()
     itens_operacao, documentos = preparar_documentos(notas, itens, tipo_operacao)
 
-    page_header(titulo, f"Análise operacional de {titulo.lower()}.", "Análise Faturamento")
+    if cabecalho:
+        cabecalho_operacao(titulo)
 
     if documentos.empty:
         st.info("Sem dados para os filtros selecionados.")
@@ -187,7 +243,17 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
         gran = granularidade_periodo(*per) if per else (granularidade_periodo(d_.min(), d_.max()) if not d_.empty
                                                           else "mes")
         media, apoio = media_do_periodo(documentos, gran)
-        col7, col5, col6 = st.columns(3)
+        # 08/12 (usuário): com mais de um mês, também a projeção do ano (média dos meses completos x 12)
+        if gran == "mes":
+            col7, col8, col5, col6 = st.columns(4)
+            proj, apoio_proj = projecao_anual(documentos, inicio_base)
+            with col8:
+                metric_card("projeção anual", moeda(proj) if proj is not None else "—", apoio_proj,
+                            ajuda="Quanto daria um ano inteiro no ritmo do período: média por mês x 12. Só entram meses "
+                                  "completos: o mês em que o banco começa (fev/26, desde 20/02) e o mês atual ficam fora "
+                                  "da média. O card Faturamento continua com o total de tudo.")
+        else:
+            col7, col5, col6 = st.columns(3)
         with col7:
             metric_card("média diária" if gran == "dia" else "média mensal", moeda(media), apoio)
         with col5:
@@ -282,6 +348,7 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
         aplicar_tema(fig_clientes, height=430)
         fig_clientes.update_layout(height=430, xaxis_title="Valor líquido", margin=dict(l=10, r=130, t=20, b=30))
         fig_clientes.update_traces(textposition="outside", cliponaxis=False)
+        destacar_maior(fig_clientes)
         st.plotly_chart(fig_clientes, width="stretch")
 
     with col_b:
@@ -297,10 +364,12 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
         aplicar_tema(fig_uf, height=430)
         fig_uf.update_layout(height=430, xaxis_title="Valor líquido", margin=dict(l=10, r=130, t=20, b=30))
         fig_uf.update_traces(textposition="outside", cliponaxis=False)
+        destacar_maior(fig_uf)
         st.plotly_chart(fig_uf, width="stretch")
 
     if tipo_operacao == "VENDA":
         _por_condicao(documentos)
+        _curva_abc_clientes(documentos)
 
     st.subheader("Top produtos")
     fig_produtos = px.bar(
@@ -314,6 +383,7 @@ def render_operacao_page(titulo, tipo_operacao, rotulo_total, notas, itens, most
     aplicar_tema(fig_produtos, height=460)
     fig_produtos.update_layout(height=460, xaxis_title="Valor líquido", margin=dict(l=10, r=140, t=20, b=30))
     fig_produtos.update_traces(textposition="outside", cliponaxis=False)
+    destacar_maior(fig_produtos)
     st.plotly_chart(fig_produtos, width="stretch")
 
     st.subheader("Notas")

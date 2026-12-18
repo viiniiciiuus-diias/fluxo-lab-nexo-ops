@@ -20,7 +20,8 @@ from cotacao import atualizador, config, rateio, registro  # noqa: E402
 from utils.acesso import esta_maquina  # noqa: E402
 
 st.set_page_config(page_title="Rateio de frete", page_icon="➗", layout="wide")
-st.title("Rateio de frete")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Rateio de frete")
 st.caption(
     "Para quando uma cotação vale para mais de uma nota: o frete é dividido na proporção do valor de cada NF "
     "(os centavos que sobram vão para a última, para a soma fechar). Salve o rateio e o atualizador da "

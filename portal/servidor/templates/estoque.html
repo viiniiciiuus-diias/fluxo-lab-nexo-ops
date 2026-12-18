@@ -6,6 +6,11 @@
 {% endblock %}
 {% block classe %}est{% endblock %}
 {% block corpo %}
+{# 14/12: onde a pessoa está e como volta (o mapa ocupa a tela inteira) #}
+<nav class="trilha" aria-label="Você está em">
+  <a href="/">Início</a><span aria-hidden="true">›</span><span>Filial e estoque</span><span aria-hidden="true">›</span><b aria-current="page">Mapa do estoque</b>
+  <a class="trilha-voltar" href="/">← Voltar ao início</a>
+</nav>
 <div id="est" class="est-app" data-csrf="{{ csrf }}" data-editar="{{ '1' if pode_editar else '' }}"
      data-encerrar="{{ '1' if pode_encerrar else '' }}">
   <section class="est-cena" id="cena" aria-label="Mapa 3D do armazém">
@@ -49,7 +54,7 @@
     <div class="est-bloco est-ir">
       <h2>Código do produto</h2>
       <div class="est-codigo">
-        <input id="irCodigo" list="codigos" placeholder="ex.: PA01LUM.0001" autocomplete="off" aria-label="Código do produto">
+        <input id="irCodigo" list="codigos" placeholder="ex.: PA29LUM.0001" autocomplete="off" aria-label="Código do produto">
         <datalist id="codigos"></datalist>
         <button type="button" class="est-botao" id="irCodigoAbrir">Abrir</button>
       </div>
@@ -67,7 +72,7 @@
 
     <div class="est-bloco" data-ctl="busca" hidden>
       <h2>Procurar pelo código</h2>
-      <input id="busca" type="search" list="sugestoes" placeholder="ex.: PA01LUM" autocomplete="off">
+      <input id="busca" type="search" list="sugestoes" placeholder="ex.: PA29LUM" autocomplete="off">
       <datalist id="sugestoes"></datalist>
       <div class="est-legenda"><span><i class="c-ciano"></i>onde está</span></div>
     </div>

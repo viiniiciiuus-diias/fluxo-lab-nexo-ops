@@ -202,7 +202,7 @@ st.code(texto, language=None)
 
 # ---------------------------------------------------------------- transportadoras
 st.subheader(f"Transportadoras para {pedido['uf']}")
-caminho_fretes, _ = config.planilha_fretes()
+caminho_fretes, _ = config.planilha_fretes(para_ler=True)
 resumo = carregar_historico(str(caminho_fretes), mtime(caminho_fretes), pedido["uf"]) \
     if caminho_fretes else pd.DataFrame()
 tabela = sugestoes.montar(

@@ -58,6 +58,23 @@ def test_lista_e_historico(tmp_path):
     assert h.iloc[1]["hora"] == "09:30"
 
 
+def test_nf_de_bonificacao_tambem_agenda(tmp_path):
+    """09/12 (usuário): as NFs de bonificação da Bazar Estrela não apareciam (só NF de venda); todas devem aparecer."""
+    fat = _fat(tmp_path / "f.db")
+    fat.execute("INSERT INTO v_frete_nf (numero, data, status, venda, destinatario, documento_destinatario, cidade_dest, "
+                "uf_dest, chave_nfe) VALUES (14, '2026-11-12', 'AUTORIZADA', 0, 'LOJA CENTRO', '11222333000144', "
+                "'SAO PAULO', 'SP', ?)", (CH,))
+    fat.execute("INSERT INTO v_frete_nf (numero, data, status, venda, destinatario, documento_destinatario, cidade_dest, "
+                "uf_dest, chave_nfe) VALUES (15, '2026-11-12', 'AUTORIZADA', 0, 'LOJA CENTRO', '11222333000144', "
+                "'SAO PAULO', 'SP', ?)", (CH,))                        # remessa que não é bonificação: fica fora
+    fat.executemany("INSERT INTO notas (id, numero) VALUES (?, ?)", [(1, "14"), (2, "15")])
+    fat.executemany("INSERT INTO itens (nota_id, tipo_operacao) VALUES (?, ?)", [(1, "BONIFICACAO"), (2, "OUTROS")])
+    fat.commit()
+    cot = ag.conectar(tmp_path / "c.db")
+    df = ag.lista(cot, fat, clientes={"11222333": "CLIENTE TESTE"})
+    assert list(df["NF"]) == [14, 11, 10]
+
+
 def test_validacoes():
     assert ag._hora("9") == "09:00" and ag._hora("14h30") == "14:30" and ag._hora("") == ""
     with pytest.raises(ValueError):
@@ -95,6 +112,15 @@ def test_pedidos_sem_nf(tmp_path):
         assert linha.loc[501, "CIDADE"] == "OSASCO" and bool(linha.loc[501, "PDF"])
         assert not bool(linha.loc[503, "PDF"]) and linha.loc[503, "CLIENTE"] == "CLIENTE TESTE"
         registro.vincular_pedido(cot, 11, 501)                    # digitado à mão: sai da lista
+        assert list(ag.pedidos_sem_nf(cot, fat, clientes, hoje=date(2026, 11, 18))["PEDIDO"]) == [503]
+        # 11/12: pedido cancelado no Faturar (pedidos_encerrados) sai; reaberto (desfeito) volta
+        fat.executescript("""
+            CREATE TABLE pedidos_encerrados (id INTEGER PRIMARY KEY, numero INTEGER, motivo TEXT, nf INTEGER,
+                                             marcado_em TEXT, marcado_por TEXT, desfeito_em TEXT);
+            INSERT INTO pedidos_encerrados (numero, motivo) VALUES (503, 'Substituído pelo pedido 600');
+        """)
+        assert ag.pedidos_sem_nf(cot, fat, clientes, hoje=date(2026, 11, 18)).empty
+        fat.execute("UPDATE pedidos_encerrados SET desfeito_em = '2026-11-18T10:00:00'")
         assert list(ag.pedidos_sem_nf(cot, fat, clientes, hoje=date(2026, 11, 18))["PEDIDO"]) == [503]
     finally:
         ag.TIPO_FILA.pop("11222333", None)
@@ -221,3 +247,29 @@ def test_nf_sem_agendamento_um_dia_util(tmp_path):
     df.loc[df["NF"] == 11, "SITUACAO"] = ag.REAGENDAR
     assert list(ag.sem_agendamento(df, date(2026, 11, 24))["NF"]) == [11]
     assert ag.sem_agendamento(df.iloc[0:0], date(2026, 11, 24)).empty
+
+
+def test_email_nao_enviado_ate_marcar(tmp_path, monkeypatch):
+    """15/12 (usuário): NF nova da Bazar Estrela fica com "e-mail não enviado" até alguém marcar; desfazer volta o aviso."""
+    monkeypatch.setattr(ag.config, "PASTA_BACKUPS", tmp_path / "backups")
+    fat = _fat(tmp_path / "f.db")
+    cot = ag.conectar(tmp_path / "c.db")
+    clientes = {"11222333": "CLIENTE TESTE"}
+    df = ag.lista(cot, fat, clientes=clientes)
+    assert ag.emails_enviados(cot) == {}                                   # sem a tabela ainda: nada enviado
+    pend = ag.emails_pendentes(cot, df, clientes=clientes, inicio=date(2026, 11, 11))
+    assert list(pend["NF"]) == [11]                                        # a 10 é de antes do início
+    assert list(ag.emails_pendentes(cot, df, clientes=clientes, inicio=date(2026, 11, 1))["NF"]) == [10, 11]
+    assert ag.marcar_email(cot, [11], False, "x") == 0                    # desfazer sem tabela: nada, sem backup
+    assert not (tmp_path / "backups").exists()
+    assert ag.marcar_email(cot, [11, 11], True, "teste") == 1             # repetido conta uma vez
+    assert list((tmp_path / "backups").glob("cotacoes_antes_agendamento_emails_*.db"))
+    assert ag.marcar_email(cot, [11], True, "teste") == 0                 # já marcado: não grava de novo
+    assert ag.emails_enviados(cot)[11]["registrado_por"] == "teste"
+    assert ag.emails_pendentes(cot, df, clientes=clientes, inicio=date(2026, 11, 11)).empty
+    assert ag.marcar_email(cot, [11], False, "teste") == 1                # desfazer: volta a pendente
+    assert list(ag.emails_pendentes(cot, df, clientes=clientes, inicio=date(2026, 11, 11))["NF"]) == [11]
+    linhas = [tuple(r) for r in cot.execute("SELECT nf, enviado FROM agendamento_emails ORDER BY id")]
+    assert linhas == [(11, 1), (11, 0)]                                    # nada é apagado: histórico das marcações
+    # cliente fora da lista do aviso (MEGAMAX etc.) não entra
+    assert ag.emails_pendentes(cot, df, clientes={"99999999": "OUTRO"}, inicio=date(2026, 11, 1)).empty

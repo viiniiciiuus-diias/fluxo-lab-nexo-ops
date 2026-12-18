@@ -51,14 +51,15 @@ _CSS = """
 .cr-cliente { margin: 2px 0 10px; display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; }
 .cr-copiar { all: unset; cursor: pointer; display: flex; flex-direction: column; padding: 6px 10px;
   border: 1px solid var(--cr-borda, rgba(140,148,163,.35)); border-radius: 4px; }
-.cr-copiar:hover { border-color: var(--cr-vermelho, #e30613); }
+.cr-copiar:hover { border-color: var(--cr-vermelho, #168FA0); }
 .cr-copiar-rotulo { font-size: 11px; opacity: .7; }
 .cr-copiar-valor { font-size: 17px; font-weight: 600; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .cr-copiar-ok { font-size: 11px; opacity: .6; }
 .cr-campo { display: flex; flex-direction: column; padding: 6px 10px; border-radius: 4px;
   border: 1px solid var(--cr-borda, rgba(140,148,163,.35)); }
-.cr-campo.alerta { border-color: #e30613; background: rgba(227,6,19,.12); }
-.cr-campo.alerta .cr-copiar-valor { color: #ff5361; }
+/* 08/12 (Traço Nexo Ops): alerta com a cor de ERRO (visual.py), não com o vermelho Nexo Ops da marca */
+.cr-campo.alerta { border-color: var(--cr-erro, #f04438); background: var(--cr-erro-fundo, rgba(240,68,56,.12)); }
+.cr-campo.alerta .cr-copiar-valor { color: var(--cr-erro-texto, #ff8e8e); }
 .cr-copiar.ok { border-color: #1f9d55; background: rgba(31,157,85,.10); }
 .cr-cliente > .cr-campo.obs { flex: 1 1 360px; min-width: 300px; border-color: #e0a100; background: rgba(224,161,0,.12); }
 .cr-campo.obs .cr-obs-texto { font-size: 15px; font-weight: 600; color: #f2b705; line-height: 1.35; }
@@ -106,3 +107,11 @@ def bloco_cliente(cnpj, ie, ie_situacao, cep=None, cep_ok=None, obs=None):
                       f'<span class="cr-obs-texto">{"<br>".join(html.escape(str(o)) for o in obs)}</span></div>')
     st.html(_CSS + '<div class="cr-cliente">' + "".join(partes) + "</div>")
     st.html(_JS, unsafe_allow_javascript=True)
+
+
+def bloco_valores(pares):
+    """16/12 (Consulta de pedido): botões de copiar para identificadores [(rótulo, valor)]; valor vazio não aparece."""
+    partes = [_copiavel(r, str(v)) for r, v in pares if v not in (None, "")]
+    if partes:
+        st.html(_CSS + '<div class="cr-cliente">' + "".join(partes) + "</div>")
+        st.html(_JS, unsafe_allow_javascript=True)

@@ -105,3 +105,16 @@ def test_cep_do_pedido_completo_ou_nao():
     assert consulta.ler_cep("RUA X N10 CIDADE/SP 07661-625\nsem rotulo") == (None, None)
     d = consulta.dados_do_pdf("pedido_1.pdf", ler_texto=lambda _c: "CEP : 01234-567\nTEL : ( ) - I.E. : ISENTO\n")
     assert (d["cep"], d["cep_ok"], d["ie_situacao"]) == ("01234-567", True, consulta.IE_ISENTO)
+
+
+def test_projecao_anual_so_com_meses_completos():
+    """08/12 (usuário): média anual = projeção (média mensal x 12), só meses completos."""
+    import pandas as pd
+    from dashboard.utils.operation_pages import projecao_anual
+    docs = pd.DataFrame({"data": pd.to_datetime(["2026-02-20", "2026-03-05", "2026-03-20", "2026-04-10", "2026-12-01"]),
+                         "valor_liquido": [999.0, 100.0, 100.0, 300.0, 999.0]})
+    valor, apoio = projecao_anual(docs, inicio_base="2026-02-20", hoje="2026-12-08")
+    assert valor == 250.0 * 12                       # mar (200) e abr (300); fev (começo do banco) e dez (atual) fora
+    assert apoio == "média de 2 mês(es) completo(s) (mar/26 a abr/26) x 12"
+    assert projecao_anual(docs.iloc[[0, 4]], inicio_base="2026-02-20", hoje="2026-12-08")[0] is None
+    assert projecao_anual(docs.iloc[1:4], inicio_base="2026-03-01", hoje="2026-12-08")[0] == 250.0 * 12

@@ -34,7 +34,7 @@ def ler_cabecalho(texto):
         raise ValueError("Não parece um pedido do Protheus (sem 'Pedido N°').")
     cli = busca(r"Cliente\s*:\s*(\d+)\s*-\s*(.+)")
     doc = busca(r"^(?:CNPJ|CPF)\s*:\s*([\d./-]+)\s*$", re.M)
-    pag = busca(r"Forma de Pagamento\s*:\s*(\d+)\s*-\s*(.+)")
+    pag = busca(r"Forma de Pagamento\s*:\s*([A-Z0-9]+)\s*-\s*(.+)")
     total = busca(r"Valor Total \+ IPI\s+([\d.,]+)")
     vend = busca(r"Vendedor\s*:\s*\((\d*)\)\s*([^\n]*)")     # 27/11: "Vendedor: (000123) NOME" (mesmo padrão da consulta)
     return {

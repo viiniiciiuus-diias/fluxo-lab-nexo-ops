@@ -21,6 +21,7 @@ import streamlit as st
 from pathlib import Path
 
 from . import cnab, saude
+from .rede_cache import em_segundo_plano
 from .paths import DB_PATH, PROJECT_ROOT, pasta_boletos, pasta_cnab, pasta_temp_bkp
 
 ARQUIVO_CONDICOES = PROJECT_ROOT / "config" / "condicoes_sem_boleto.txt"
@@ -40,7 +41,9 @@ def conectar():
     return closing(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30))
 
 
-@st.cache_data(ttl=600, show_spinner="Lendo a lista de arquivos da TEMP BKP...")
+# 15/12 (rede lenta travava o portal): as leituras de pasta da rede rodam em segundo plano (utils/rede_cache.py).
+# A página usa a última lista guardada e nunca espera a rede mais que alguns segundos.
+@em_segundo_plano(validade=600, espera=1)
 def nomes_temp_bkp():
     """Nomes dos arquivos da TEMP BKP (só a lista; nada é aberto). None se a rede não responder."""
     try:
@@ -49,7 +52,7 @@ def nomes_temp_bkp():
         return None
 
 
-@st.cache_data(ttl=300, show_spinner="Lendo a lista de boletos...")
+@em_segundo_plano(validade=300, espera=1)
 def nomes_boletos():
     """Nomes dos PDFs da pasta de boletos (em janeiro, também a do ano anterior). None se falhar."""
     hoje = date.today()
@@ -64,7 +67,7 @@ def nomes_boletos():
     return nomes if nomes or os.path.isdir(pasta_boletos(hoje.year)) else None
 
 
-@st.cache_data(ttl=120, show_spinner="Lendo os arquivos CNAB...")
+@em_segundo_plano(validade=120, espera=1, padrao=[])
 def remessas_cnab():
     return cnab.ler_pasta(pasta_cnab())
 
@@ -88,7 +91,7 @@ def conferir_remessa(remessa, remessas, boletos_pasta, condicoes_sem_boleto):
     return dias, cnab.conferir(remessa, remessas, esperadas, saude.boletos_por_nf(boletos_pasta or []), dups, marcadas)
 
 
-DIAS_BACKUP_ALERTA = 7
+DIAS_BACKUP_ALERTA = 3           # 09/12: backup diário (era 7, semanal); 3 cobre o fim de semana
 
 
 def ultimo_backup():
@@ -113,6 +116,13 @@ def ultimo_backup():
     return nome, datetime.fromtimestamp(quando)
 
 
+@em_segundo_plano(validade=120, espera=1)
+def _nfs_planilha():
+    """NFs lançadas na aba Fretes (15/12: lida em segundo plano; None enquanto a rede não responde)."""
+    from .data_loader import carregar_fretes
+    return saude.numeros_nf_planilha(carregar_fretes())
+
+
 def carregar(inicio, fim, hoje):
     """Tudo o que a Saúde dos dados mostra, para o período escolhido."""
     from .data_loader import carregar_fretes
@@ -121,7 +131,7 @@ def carregar(inicio, fim, hoje):
     d["nomes"] = nomes_temp_bkp()
     d["boletos_pasta"] = nomes_boletos()
     d["condicoes_sem_boleto"] = saude.ler_condicoes_sem_boleto(ARQUIVO_CONDICOES)
-    d["backup"] = ultimo_backup()
+    d["backup"] = _ultimo_backup_bg()
     with conectar() as conn:
         d["atualizacao"] = saude.situacao_atualizacao(conn)
         d["emitidas_hoje"], d["importadas_hoje"] = saude.notas_do_dia(conn, hoje)
@@ -131,7 +141,9 @@ def carregar(inicio, fim, hoje):
         d["desconsiderados"] = saude.numeros_desconsiderados(conn)
         d["sem_transp"] = saude.vendas_sem_transportadora(conn, inicio, fim)
         try:
-            nfs_planilha = saude.numeros_nf_planilha(carregar_fretes())
+            nfs_planilha = _nfs_planilha()
+            if nfs_planilha is None:   # 15/12: rede lenta, a planilha ainda está sendo lida
+                raise TimeoutError("planilha FRETES MENSAIS ainda sendo lida da rede")
             d["planilha_ok"] = True
         except Exception:  # planilha indisponível: o indicador avisa em vez de acusar tudo
             nfs_planilha, d["planilha_ok"] = set(), False
@@ -222,6 +234,12 @@ def contar_agora(hoje_iso):
     return contagens(carregar(hoje.replace(day=1), hoje, hoje))
 
 
+
+def _faixa():
+    """17/12: avisos que ficavam no menu lateral vão para a faixa abaixo do menu do topo (portal.area)."""
+    from .portal import area
+    return area("avisos")
+
 def aviso(onde="lateral"):
     """Aviso de pendências: no menu lateral (todas as páginas) ou no topo da principal.
 
@@ -237,18 +255,18 @@ def aviso(onde="lateral"):
         cont = {nome: n for nome, n in cont.items() if nome in vistas}
     except Exception as erro:   # o aviso nunca derruba uma página, mas diz que falhou
         if onde == "lateral":
-            st.sidebar.caption(f"Aviso de pendências indisponível agora ({type(erro).__name__}: {erro})")
+            _faixa().caption(f"Aviso de pendências indisponível agora ({type(erro).__name__}: {erro})")
         return
     total = sum(cont.values())
-    if not total and onde != "lateral":    # no topo da página principal só aparece se houver o que fazer
+    if not total:    # 17/12: com o menu no topo, a faixa de avisos só mostra o que há para fazer ("nada pendente" saiu)
         return
-    alvo = st.sidebar if onde == "lateral" else st
+    alvo = _faixa() if onde == "lateral" else st
     with alvo.container(border=True):
         if not total:
             st.caption("Saúde dos dados: nada pendente ✓")
             return
-        itens = " · ".join(f"{nome} :red-badge[{n}]" for nome, n in cont.items() if n)
-        st.markdown(f"**:red-badge[{total}] pendência(s) na Saúde dos dados**  \n{itens}")
+        itens = " · ".join(f"{nome} :orange-badge[{n}]" for nome, n in cont.items() if n)   # 08/12: atenção, não erro
+        st.markdown(f"**:orange-badge[:material/warning: {total}] pendência(s) na Saúde dos dados**  \n{itens}")
         try:
             st.page_link(PAGINA_SAUDE, label="Abrir Saúde dos dados", icon="🩺")
         except Exception:   # página fora do menu (ex.: testes): só o texto
@@ -277,13 +295,17 @@ def aviso_pedidos_parados():
     try:
         n = pedidos_parados_agora(date.today().isoformat())
     except Exception as erro:   # o aviso nunca derruba uma página
-        st.sidebar.caption(f"Aviso de pedidos parados indisponível agora ({type(erro).__name__})")
+        _faixa().caption(f"Aviso de pedidos parados indisponível agora ({type(erro).__name__})")
         return
     if not n:
         return
-    with st.sidebar.container(border=True):
+    with _faixa().container(border=True):
         st.markdown(f"**:orange-badge[{n}] pedido(s) sem NF há {DIAS_ALERTA}+ dias úteis**")
         try:
             st.page_link(pagina[0], label=pagina[1], icon="⏰")
         except Exception:
             pass
+
+
+# 15/12: o backup é olhado em segundo plano no aviso (a função continua direta para os testes e scripts)
+_ultimo_backup_bg = em_segundo_plano(validade=600, espera=1)(ultimo_backup)

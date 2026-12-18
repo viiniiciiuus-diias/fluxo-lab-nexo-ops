@@ -33,6 +33,6 @@ def test_canhoto_da_pasta_aparece_no_saidas(tmp_path):
     (pasta / "CANHOTO 000281401_v2.png").write_bytes(b"PNG")
     (pasta / "Thumbs.db").write_bytes(b"x")
     conn = romaneio.conectar(tmp_path / "c.db") if hasattr(romaneio, "conectar") else registro.conectar(tmp_path / "c.db")
-    romaneio._CACHE_PASTA["quando"] = 0.0
+    romaneio._canhotos_bg.clear()
     r = romaneio.canhotos(conn, pasta)
     assert list(r) == [281401] and r[281401].endswith("_v2.png")

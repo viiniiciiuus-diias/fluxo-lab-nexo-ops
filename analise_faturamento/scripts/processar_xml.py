@@ -341,6 +341,8 @@ def parse_xml_bytes(xml_bytes, filename="", canceladas=None):
             {
                 "numero": safe_text(numero),
                 "produto": produto,
+                "codigo": get_text("cProd"),
+                "ean": get_text("cEAN"),
                 "qtd": get_float("qCom"),
                 "unidade": unidade,
                 "valor_bruto": valor,
@@ -473,13 +475,13 @@ def _gravar_nfe(conn, parsed):
             """
             INSERT INTO itens (
                 nota_id, numero, produto, qtd, unidade, valor_bruto, desconto_item,
-                valor_liquido, ncm, cfop, tipo_operacao
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                valor_liquido, ncm, cfop, tipo_operacao, codigo, ean
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nota_id, item["numero"], item["produto"], item["qtd"], item["unidade"],
                 item["valor_bruto"], item["desconto_item"], item["valor_liquido"],
-                item["ncm"], item["cfop"], tipo,
+                item["ncm"], item["cfop"], tipo, item.get("codigo") or "", item.get("ean") or "",
             ),
         )
 
@@ -605,9 +607,35 @@ def completar_duplicatas(conn, parsed):
     return 1 if gravar_duplicatas(conn, linha[0], parsed["duplicatas"]) else 0
 
 
+def _tem_coluna_codigo(conn):
+    return any(r[1] == "codigo" for r in conn.execute("PRAGMA table_info(itens)"))
+
+
+def completar_codigos(conn, parsed):
+    """v18 (09/12): código do produto e EAN dos itens já gravados sem eles. Os itens de uma nota são gravados na ordem
+    do XML, então a posição liga cada item ao seu <det>; só preenche se a quantidade de itens e as descrições baterem."""
+    if not _tem_coluna_codigo(conn):
+        return 0
+    linha = conn.execute("SELECT id FROM notas WHERE chave_nfe = ?", (parsed["nota"]["chave_nfe"],)).fetchone()
+    if linha is None:
+        return 0
+    gravados = conn.execute("SELECT id, produto, codigo FROM itens WHERE nota_id = ? ORDER BY id", (linha[0],)).fetchall()
+    do_xml = parsed.get("itens") or []
+    if not gravados or len(gravados) != len(do_xml) or all(g[2] for g in gravados):
+        return 0
+    if any((g[1] or "") != (x["produto"] or "") for g, x in zip(gravados, do_xml)):
+        return 0
+    for g, x in zip(gravados, do_xml):
+        if not g[2]:
+            conn.execute("UPDATE itens SET codigo = ?, ean = ? WHERE id = ?",
+                         (x.get("codigo") or "", x.get("ean") or "", g[0]))   # XML sem cProd: '' (não volta à fila)
+    return 1
+
+
 def completar_campos(conn, parsed):
     """Tudo o que versões novas do banco acrescentaram, só onde está vazio."""
-    return completar_protocolo(conn, parsed["nota"]) + completar_frete(conn, parsed) + completar_duplicatas(conn, parsed)
+    return (completar_protocolo(conn, parsed["nota"]) + completar_frete(conn, parsed) + completar_duplicatas(conn, parsed)
+            + completar_codigos(conn, parsed))
 
 
 def aplicar_cancelamento(chave_nfe, conn=None):

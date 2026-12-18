@@ -64,7 +64,17 @@ CREATE TABLE recontagens (
     resolvido_em TEXT, resolvido_por TEXT, resultado TEXT
 );
 """
-VERSAO = 1
+VERSAO = 2
+# v2 (17/12, usuário): entrada por caixas ("12 caixas x 24 unidades") e proteção contra lançamento repetido.
+#   caixas, unid_caixa: como a entrada foi digitada (NULL = em unidades, avulsa). O saldo continua em unidades.
+#   envio: código único de cada formulário aberto; o mesmo código de novo (clique duplo, internet que caiu e a pessoa
+#   tentou outra vez) não lança de novo. Backup do banco antes da mudança, em data\backups\estoque_antes_v2_<data>.db.
+MIGRACAO_V2 = """
+ALTER TABLE ajustes ADD COLUMN caixas INTEGER;
+ALTER TABLE ajustes ADD COLUMN unid_caixa INTEGER;
+ALTER TABLE ajustes ADD COLUMN envio TEXT;
+CREATE INDEX ix_ajustes_envio ON ajustes(envio)
+"""
 
 
 class ErroEstoque(ValueError):
@@ -82,14 +92,28 @@ def conectar(caminho=None):
     conn = sqlite3.connect(caminho, timeout=10, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
-    if conn.execute("PRAGMA user_version").fetchone()[0] < VERSAO:
+    versao = conn.execute("PRAGMA user_version").fetchone()[0]
+    if versao < VERSAO:
+        if versao >= 1:     # banco com dados: cópia antes de mudar a estrutura
+            pasta = caminho.parent / "backups"
+            pasta.mkdir(parents=True, exist_ok=True)
+            copia = sqlite3.connect(pasta / f"estoque_antes_v{VERSAO}_{datetime.now():%Y%m%d_%H%M%S}.db")
+            conn.backup(copia)
+            copia.close()
         conn.execute("BEGIN IMMEDIATE")
         try:
-            if conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            versao = conn.execute("PRAGMA user_version").fetchone()[0]
+            if versao < 1:
                 for comando in ESQUEMA.split(";"):
                     if comando.strip():
                         conn.execute(comando)
-                conn.execute(f"PRAGMA user_version = {VERSAO}")
+            if versao < 2:
+                colunas = {l[1] for l in conn.execute("PRAGMA table_info(ajustes)")}
+                for comando in MIGRACAO_V2.split(";"):
+                    nome = comando.split("COLUMN")[-1].split()[0] if "COLUMN" in comando else None
+                    if comando.strip() and (nome is None or nome not in colunas):
+                        conn.execute(comando)
+            conn.execute(f"PRAGMA user_version = {VERSAO}")
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -309,8 +333,18 @@ def editar(conn, base, usuario, ip, dados) -> str:
     rua, predio, nivel = (_inteiro(dados.get(c)) or 0 for c in ("rua", "predio", "nivel"))
     _pos_editavel(rua, predio, nivel)
     obs = _texto(dados.get("obs"))
+    envio = _texto(dados.get("envio"))
+    envio = envio if re.fullmatch(r"[A-Za-z0-9-]{8,64}", envio) else None
+    caixas = unid = None
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if envio:
+            ja = conn.execute("SELECT tipo, produto, sabor, rua, predio, nivel, qtde_depois FROM ajustes WHERE envio = ? "
+                              "ORDER BY id DESC LIMIT 1", (envio,)).fetchone()
+            if ja:      # 17/12: o mesmo formulário chegou de novo (clique duplo, nova tentativa): não lança outra vez
+                conn.execute("COMMIT")
+                return (f"já estava registrado (nada foi lançado de novo): {ja['produto']} {ja['sabor']} em "
+                        f"R{ja['rua']}·P{ja['predio']}·N{ja['nivel']}")
         operacao = conn.execute("SELECT COALESCE(MAX(operacao), 0) + 1 FROM ajustes").fetchone()[0]
         onde = f"R{rua}·P{predio}·N{nivel}"
         if tipo == "colocar":
@@ -324,7 +358,22 @@ def editar(conn, base, usuario, ip, dados) -> str:
                                                           "codigo_barras", "fornecedor")}
             if cat is None:
                 raise ErroEstoque("Escolha o produto na lista do catálogo (aba PRODUTOS 2.0).")
-            q = _qtde(dados.get("qtde"), minimo=1)
+            if _texto(dados.get("caixas")) or _texto(dados.get("unid_caixa")):
+                # 17/12: entrada por caixas. Total = caixas x unidades por caixa (o saldo é sempre em unidades)
+                # só dígitos: "2,5" ou "12.0" não viram outro número sem a pessoa perceber
+                inteiro = lambda v: int(_texto(v)) if re.fullmatch(r"\d{1,7}", _texto(v)) else None
+                caixas = inteiro(dados.get("caixas"))
+                unid = inteiro(dados.get("unid_caixa"))
+                if not caixas or caixas < 1:
+                    raise ErroEstoque("Quantidade de caixas inválida: informe um número inteiro maior que zero.")
+                if not unid or unid < 1:
+                    raise ErroEstoque("Unidades por caixa inválidas: informe um número inteiro maior que zero.")
+                q = _qtde(caixas * unid, minimo=1)
+                informado = _texto(dados.get("qtde"))
+                if informado and _inteiro(informado) != q:
+                    raise ErroEstoque(f"O total não confere: {caixas} caixas x {unid} = {q}, não {informado}.")
+            else:
+                q = _qtde(dados.get("qtde"), minimo=1)
             validade = _texto(dados.get("validade")) or None
             if validade and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", validade):
                 raise ErroEstoque("Validade inválida.")
@@ -333,7 +382,8 @@ def editar(conn, base, usuario, ip, dados) -> str:
             existente = _item_na_posicao(conn, base, rua, predio, nivel, item["chave"])
             antes = existente["qtde"] if existente else None
             _gravar(conn, operacao, "colocar", usuario, ip, rua, predio, nivel, item, antes, (antes or 0) + q, obs)
-            resumo = f"colocou {q} de {item['produto']} {item['sabor']} em {onde}"
+            resumo = (f"colocou {q} de {item['produto']} {item['sabor']} em {onde}"
+                      + (f" ({caixas} cx x {unid})" if caixas else "") + f"; saldo {(antes or 0) + q}")
         else:
             chave = _texto(dados.get("chave"))
             item = _item_na_posicao(conn, base, rua, predio, nivel, chave)
@@ -376,6 +426,9 @@ def editar(conn, base, usuario, ip, dados) -> str:
                 resumo = f"moveu {q} de {item['produto']} {item['sabor']} de {onde} para R{drua}·P{dpred}·N{dniv}"
             else:
                 raise ErroEstoque("Tipo de edição desconhecido.")
+        if envio or caixas:
+            conn.execute("UPDATE ajustes SET envio = ?, caixas = ?, unid_caixa = ? WHERE operacao = ?",
+                         (envio, caixas, unid, operacao))
         conn.execute("COMMIT")
         return resumo
     except Exception:
@@ -414,7 +467,8 @@ def recontagens_abertas(conn):
 
 def ajustes_abertos(conn, limite=200):
     return [dict(r) for r in conn.execute(
-        "SELECT id, operacao, tipo, quando, usuario, rua, predio, nivel, produto, sabor, lote, qtde_antes, qtde_depois, obs "
+        "SELECT id, operacao, tipo, quando, usuario, rua, predio, nivel, produto, sabor, lote, qtde_antes, qtde_depois, obs, "
+        "caixas, unid_caixa "
         "FROM ajustes WHERE encerrado_em IS NULL ORDER BY id DESC LIMIT ?", (limite,))]
 
 
@@ -435,7 +489,18 @@ def dados_do_mapa(conn, caminho_planilha=None) -> dict:
         "catalogo": [{"id": p["id_produto"], "nome": f"{p['produto']} · {p['sabor']}".strip(" ·"),
                       "marca": p["marca"]} for p in base["catalogo"] if p["id_produto"]],
         "avisos": base["avisos"], "linhas_em_branco": base["linhas_em_branco"],
+        "ultima_caixa": ultima_caixa(conn),
     }
+
+
+def ultima_caixa(conn) -> dict:
+    """17/12: unidades por caixa da última entrada por caixas de cada produto (ID em maiúscula). Não é cadastro:
+    a planilha não tem esse dado. A tela só SUGERE o número ("usar 24"); a pessoa toca para usar."""
+    saida = {}
+    for r in conn.execute("SELECT UPPER(TRIM(id_produto)) AS cod, unid_caixa FROM ajustes "
+                          "WHERE unid_caixa IS NOT NULL AND id_produto <> '' ORDER BY ajustes.id"):
+        saida[r["cod"]] = r["unid_caixa"]
+    return saida
 
 
 def etiquetas(conn, caminho_planilha=None, tipo="produto", rua=None, filtro="") -> list[dict]:

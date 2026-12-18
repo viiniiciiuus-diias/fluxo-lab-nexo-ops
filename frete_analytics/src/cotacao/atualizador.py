@@ -126,7 +126,7 @@ def vincular_pedidos(conn_fat, nfs):
 def _vinculo_em_rodadas(cand):
     """Pedido já ligado a uma NF sai das outras (23/11, cópia de propósito da regra do
     analise_faturamento: saude.vinculo_exato). Cliente que repete o mesmo pedido (375269
-    -> NF 281323 em 11/11; 396626 -> NF 281458 em 19/11, mesmo valor) deixava a NF nova
+    -> NF 281323 em 11/11; 900626 -> NF 281458 em 19/11, mesmo valor) deixava a NF nova
     com 2 candidatos e sem pedido. Empate verdadeiro continua sem vínculo."""
     vinculo = {}
     restantes = cand[["numero", "numero_ped"]].drop_duplicates()
@@ -171,7 +171,7 @@ def itens_do_pedido(numero, pasta=None):
         return None
     pasta = Path(pasta or config.pasta_pedidos())
     try:
-        caminho = leitor_pedido.localizar_pdf(pasta, numero) if pasta.exists() else None
+        caminho = leitor_pedido.localizar_pdf(pasta, numero)    # 15/12: sem pasta.exists() (ia à rede a cada pedido)
         if caminho is None:
             _SEM_PDF[numero] = time.time()
             return None
@@ -295,6 +295,17 @@ def nfs_troca_sem_saida(conn_fat):
         return set()
 
 
+def nfs_passadas_para_carro_proprio(conn_cot):
+    """15/12 (usuário): NF que o romaneio passou para o NOSSO CARRO (tabela nfs_transporte_trocado, 01/12) não vai para
+    a aba Fretes, mesmo com transportadora terceira no XML (ex.: NF 281170, Kronos no XML, saiu no nosso carro).
+    Banco sem a tabela = nenhuma."""
+    try:
+        linhas = conn_cot.execute("SELECT nf, transportadora FROM nfs_transporte_trocado WHERE desfeita_em IS NULL")
+        return {int(nf) for nf, transp in linhas if any(p in str(transp or "").upper() for p in PROPRIO)}
+    except sqlite3.Error:      # banco antigo/de teste sem a tabela
+        return set()
+
+
 def ler_frete_nf(conn_fat):
     return pd.read_sql_query(
         """SELECT numero, data, status, venda, destinatario, documento_destinatario, cidade_dest, uf_dest,
@@ -348,8 +359,8 @@ def correcoes_por_cce(fretes, conn_fat, conn_cot=None):
 
 
 def canceladas_na_planilha(fretes, conn_fat, novas_nfs=()):
-    """25/11 (usuário): linhas da aba Fretes cuja NF foi CANCELADA depois de lançada (ex.: 281470 -> 281478 ->
-    281481, a mesma venda refaturada). O frete delas contava em dobro. O usuário decidiu que o sistema APAGA a
+    """25/11 (usuário): linhas da aba Fretes cuja NF foi CANCELADA depois de lançada (ex.: 281240 -> 281270 ->
+    281290, a mesma venda refaturada). O frete delas contava em dobro. O usuário decidiu que o sistema APAGA a
     linha, com a confirmação dele, backup antes e conferência da linha na hora de apagar.
 
     NF nova = a 1ª NF AUTORIZADA depois da cancelada, para o mesmo CNPJ e o mesmo valor. `novas_nfs`: NFs da prévia
@@ -406,6 +417,71 @@ def canceladas_na_planilha(fretes, conn_fat, novas_nfs=()):
     return df
 
 
+def recusas_com_substituta(conn_fat):
+    """{NF recusada: NF substituta} das recusas ativas do faturamento (14/12; só leitura). Vazio se o banco ainda
+    não tem a coluna nf_substituta (estrutura das recusas de 04/12)."""
+    try:
+        cols = {r[1] for r in conn_fat.execute("PRAGMA table_info(devolucoes_sem_xml)")}
+        if "nf_substituta" not in cols:
+            return {}
+        return {int(v): int(s) for v, s in conn_fat.execute(
+            "SELECT nf_venda, nf_substituta FROM devolucoes_sem_xml WHERE desfeita_em IS NULL "
+            "AND nf_substituta IS NOT NULL")}
+    except Exception:
+        return {}
+
+
+def substituidas_na_planilha(fretes, conn_fat):
+    """14/12 (usuário: "é o mesmo frete de R$ 669, só trocou de nota, mas deve deixar rastreabilidade, pois o
+    financeiro irá perguntar"). Linhas da aba Fretes cuja NF foi RECUSADA e tem substituta registrada na página
+    Devoluções: a proposta é trocar só o número da NF da linha (frete, transportadora, data e pedido ficam), com um
+    comentário na célula dizendo qual era a NF antiga. A substituta não entra como linha nova (frete em dobro).
+    Colunas: incluir, linha, NF, nf_nova, DATA, CLIENTE, Pedido, TRANSPORTADORA, VALOR DO FRETE, VALOR DA NF,
+    valor_nf_nova, situacao, aviso."""
+    colunas = ["incluir", "linha", "NF", "nf_nova", "DATA", "CLIENTE", "Pedido", "TRANSPORTADORA", "VALOR DO FRETE",
+               "VALOR DA NF", "valor_nf_nova", "situacao", "aviso"]
+    subs = recusas_com_substituta(conn_fat)
+    if not subs:
+        return pd.DataFrame(columns=colunas)
+    planilha = fretes.assign(_nf=pd.to_numeric(fretes["NF"], errors="coerce"))
+    contagem = planilha["_nf"].value_counts()
+    valores = dict(conn_fat.execute(
+        "SELECT CAST(numero AS INTEGER), valor_total FROM notas WHERE status = 'AUTORIZADA' "
+        "AND substr(chave_nfe, 7, 14) = ?", (CNPJ_MATRIZ,)).fetchall())
+    linhas = []
+    for antiga, nova in sorted(subs.items()):
+        achadas = planilha[planilha["_nf"] == antiga]
+        if achadas.empty:
+            continue
+        idx, r = achadas.index[0], achadas.iloc[0]
+        incluir, aviso = True, ""
+        if len(achadas) > 1:
+            incluir, situacao, aviso = False, "NF repetida", f"a NF {antiga} está em {len(achadas)} linhas: mexer à mão"
+        elif contagem.get(nova, 0):
+            incluir, situacao = False, "substituta já na planilha"
+            aviso = f"as duas NFs têm linha na aba Fretes: o frete conta em dobro. Confira e apague a que sobra"
+        elif nova not in valores:
+            incluir, situacao, aviso = False, "substituta sem XML", "a NF substituta ainda não está no banco"
+        else:
+            situacao = "trocar a NF da linha"
+        frete = pd.to_numeric(r.get("VALOR DO FRETE"), errors="coerce")
+        vnf = pd.to_numeric(r.get("VALOR DA NF"), errors="coerce")
+        vnova = valores.get(nova)
+        if incluir and vnova is not None and pd.notna(vnf) and abs(float(vnova) - float(vnf)) >= 0.01:
+            aviso = "valor da substituta diferente: a coluna VALOR DA NF também muda"
+        pedido = pd.to_numeric(r.get("Pedido"), errors="coerce")
+        linhas.append({"incluir": incluir, "linha": int(idx) + 2, "NF": antiga, "nf_nova": nova,
+                       "DATA": pd.to_datetime(r.get("DATA"), errors="coerce"), "CLIENTE": _texto(r.get("CLIENTE")),
+                       "Pedido": None if pd.isna(pedido) else int(pedido), "TRANSPORTADORA": _texto(r.get("TRANSPORTADORA")),
+                       "VALOR DO FRETE": None if pd.isna(frete) else float(frete),
+                       "VALOR DA NF": None if pd.isna(vnf) else float(vnf),
+                       "valor_nf_nova": None if vnova is None else float(vnova), "situacao": situacao, "aviso": aviso})
+    df = pd.DataFrame(linhas, columns=colunas)
+    for c in ("Pedido", "nf_nova"):
+        df[c] = df[c].astype("Int64")
+    return df
+
+
 def vinculos_protheus(conn_fat, nfs=None):
     """{nf: pedido} da NF que o próprio Protheus mostra na lista de Pedidos de Venda, lida pelo robô de pedidos
     do analise_faturamento (tabela pedidos_nf_protheus, banco v15, só leitura; 24/11). Última leitura de cada
@@ -446,6 +522,8 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
                    & frete_nf["data"].between(desde.isoformat(), ate.isoformat())
                    & frete_nf["transportadora"].fillna("").str.strip().ne("")]
     nfs = nfs[~nfs["transportadora"].str.upper().str.contains("|".join(PROPRIO))]
+    # 15/12: transportadora trocada para o nosso carro no romaneio também fica fora
+    nfs = nfs[~nfs["numero"].astype(int).isin(nfs_passadas_para_carro_proprio(conn_cot))]
     # vínculo pedido -> NF de todas as NFs do período (também as já lançadas em
     # Fretes): o historico_cotacoes de um pedido sai quando a NF dele existe.
     vinculo = vincular_pedidos(conn_fat, nfs) if not nfs.empty else {}
@@ -459,6 +537,10 @@ def montar_previa(fretes, hist, conn_fat, conn_cot, desde=None, ate=None):
     vinculo.update(manuais)
     transp_da_nf = {int(r.numero): nome_curto(r.transportadora, mapa) for r in nfs.itertuples()}
     nfs = nfs[~nfs["numero"].isin(ja_fretes)].sort_values("numero")
+    # 14/12: substituta de NF recusada que já tem linha na aba Fretes não entra como linha nova (o frete é o mesmo:
+    # a linha antiga recebe o número novo na seção "NFs substituídas")
+    substitutas = {s for v, s in recusas_com_substituta(conn_fat).items() if v in set(ja_fretes)}
+    nfs = nfs[~nfs["numero"].astype(int).isin(substitutas)]
     rateados = rateio.valores_por_nf(conn_cot)
     # 24/11 (usuário): custos adicionais da cotação (taxas passadas depois) SOMAM no VALOR DO FRETE, uma vez
     # por pedido (na 1ª NF dele nesta prévia; as outras NFs do mesmo pedido só avisam)
@@ -600,6 +682,72 @@ def pedido_da_nf(conn_fat, conn_cot, nf):
     if nf in prov:
         return prov[nf][0], "provável pelos itens"
     return None, None
+
+
+def nf_do_pedido(conn_fat, conn_cot, pedido):
+    """08/12 (usuário, Saídas do dia: "a logística às vezes procura por nota e às vezes por pedido; procurar um para
+    identificar o outro"): (nf, origem) do pedido, na mesma ordem de confiança de `pedido_da_nf`: digitado à mão > lido
+    do Protheus > marcado como faturado na Separação > regra exata (CNPJ + valor + data) > provável pelos itens.
+    (None, None) se o pedido ainda não tem NF."""
+    pedido = int(pedido)
+    manual = [nf for nf, p in registro.vinculos_manuais(conn_cot).items() if p == pedido]
+    if manual:
+        return max(manual), "digitado à mão"
+    erp = [nf for nf, p in vinculos_protheus(conn_fat).items() if p == pedido]
+    if erp:
+        return max(erp), "lido do Protheus"
+    if conn_fat.execute("SELECT 1 FROM sqlite_master WHERE name = 'pedidos_encerrados'").fetchone():
+        r = conn_fat.execute("SELECT nf FROM pedidos_encerrados WHERE numero = ? AND desfeito_em IS NULL AND nf IS NOT NULL "
+                             "ORDER BY id DESC LIMIT 1", (pedido,)).fetchone()
+        if r:
+            return int(r[0]), "marcado como faturado"
+    cab = conn_fat.execute("""SELECT cnpj_cliente, data FROM pedidos_pdf p WHERE numero = ? AND erro IS NULL
+                              AND versao = (SELECT MAX(versao) FROM pedidos_pdf q WHERE q.numero = p.numero)""",
+                           (pedido,)).fetchone()
+    if not cab or not cab[0]:
+        return None, None
+    frete = ler_frete_nf(conn_fat)
+    nfs = frete[(frete["documento_destinatario"] == cab[0]) & (frete["status"] == "AUTORIZADA")
+                & (frete["data"].str[:10] >= str(cab[1] or "")[:10])]
+    if nfs.empty:
+        return None, None
+    exatos = vincular_pedidos(conn_fat, nfs)
+    achou = [nf for nf, p in exatos.items() if p == pedido]
+    if achou:
+        return max(achou), "CNPJ + valor + data"
+    prov = [nf for nf, (p, *_r) in vincular_pedidos_provaveis(conn_fat, nfs, exatos).items() if p == pedido]
+    if prov:
+        return max(prov), "provável pelos itens"
+    return None, None
+
+
+def identificar_numero(conn_fat, conn_cot, numero):
+    """08/12: o número digitado é NF, pedido ou os dois? Lista de dicts {nf, pedido, origem, achado_como}
+    ("nf" ou "pedido"); NF primeiro. Número que não é NF da matriz nem pedido conhecido: lista vazia."""
+    n = int(numero)
+    saida = []
+    eh_nf = conn_fat.execute("SELECT 1 FROM v_frete_nf WHERE CAST(numero AS INTEGER) = ? LIMIT 1", (n,)).fetchone()
+    if eh_nf:
+        p, origem = pedido_da_nf(conn_fat, conn_cot, n)
+        saida.append({"nf": n, "pedido": p, "origem": origem, "achado_como": "nf"})
+    eh_pedido = conn_fat.execute("SELECT 1 FROM pedidos_pdf WHERE numero = ? LIMIT 1", (n,)).fetchone()
+    if eh_pedido:
+        nf, origem = nf_do_pedido(conn_fat, conn_cot, n)
+        saida.append({"nf": nf, "pedido": n, "origem": origem, "achado_como": "pedido"})
+    return saida
+
+
+def texto_identificacao(achados):
+    """'NF 281618 = pedido 369252 (lido do Protheus)' / 'Pedido 369252 = NF 281618 (...)' / '... ainda sem NF'."""
+    linhas = []
+    for a in achados:
+        if a["achado_como"] == "nf":
+            linhas.append(f"NF {a['nf']} = pedido **{a['pedido']}** ({a['origem']})" if a["pedido"]
+                          else f"NF {a['nf']}: pedido não identificado")
+        else:
+            linhas.append(f"Pedido {a['pedido']} = NF **{a['nf']}** ({a['origem']})" if a["nf"]
+                          else f"Pedido {a['pedido']}: ainda sem NF")
+    return linhas
 
 
 def pedidos_com_nf(conn_fat, conn_cot, desde):

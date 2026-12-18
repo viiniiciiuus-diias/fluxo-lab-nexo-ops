@@ -19,7 +19,7 @@ import pandas as pd
 
 from .paths import BACKUP_DIR, DATA_DIR
 
-VERSAO = 5
+VERSAO = 6
 SITUACOES = ("pendente", "gravado", "erro")
 
 ESQUEMA_1 = """
@@ -146,7 +146,90 @@ CREATE TABLE IF NOT EXISTS retornos_cobranca (
 );
 CREATE INDEX IF NOT EXISTS idx_retornos_cobranca_cli ON retornos_cobranca (cli)
 """
-MIGRACOES = {1: ESQUEMA_1, 2: ESQUEMA_2, 3: ESQUEMA_3, 4: ESQUEMA_4, 5: ESQUEMA_5}
+# v6 (14/12, usuário: acompanhar os arquivos CNAB na página Financeiro e a situação dos boletos de NF recusada).
+# cnab_arquivos: um por CONTEÚDO (sha256), nunca por nome. Processar de novo = nova linha em cnab_processamentos
+# (as tentativas antigas ficam), registros atualizados no lugar pela chave (arquivo_id, linha): nunca duplicam.
+# boletos_tratativas: o que o financeiro fez com um boleto no banco (só registro, o sistema não mexe no banco).
+ESQUEMA_6 = """
+CREATE TABLE IF NOT EXISTS cnab_arquivos (
+    id INTEGER PRIMARY KEY,
+    sha256 TEXT NOT NULL UNIQUE,
+    nome_original TEXT NOT NULL,
+    outros_nomes TEXT NOT NULL DEFAULT '',
+    nome_identificado TEXT NOT NULL DEFAULT '',
+    layout TEXT NOT NULL DEFAULT '',
+    tipo TEXT NOT NULL DEFAULT '',
+    banco TEXT NOT NULL DEFAULT '',
+    agencia TEXT NOT NULL DEFAULT '',
+    conta TEXT NOT NULL DEFAULT '',
+    carteiras TEXT NOT NULL DEFAULT '',
+    gerado_em TEXT,
+    recebido_em TEXT,
+    tamanho INTEGER,
+    registros INTEGER NOT NULL DEFAULT 0,
+    conciliados INTEGER NOT NULL DEFAULT 0,
+    pendentes INTEGER NOT NULL DEFAULT 0,
+    erros INTEGER NOT NULL DEFAULT 0,
+    motivos TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'aguardando',
+    mensagem TEXT NOT NULL DEFAULT '',
+    primeiro_processamento TEXT,
+    ultimo_processamento TEXT,
+    tempo_ms INTEGER,
+    processamentos INTEGER NOT NULL DEFAULT 0,
+    visto_na_pasta_em TEXT
+);
+CREATE TABLE IF NOT EXISTS cnab_processamentos (
+    id INTEGER PRIMARY KEY,
+    arquivo_id INTEGER NOT NULL,
+    iniciado_em TEXT NOT NULL,
+    tempo_ms INTEGER,
+    resultado TEXT NOT NULL,
+    mensagem TEXT NOT NULL DEFAULT '',
+    registros INTEGER NOT NULL DEFAULT 0,
+    conciliados INTEGER NOT NULL DEFAULT 0,
+    pendentes INTEGER NOT NULL DEFAULT 0,
+    erros INTEGER NOT NULL DEFAULT 0,
+    motivos TEXT NOT NULL DEFAULT '{}',
+    origem TEXT NOT NULL DEFAULT '',
+    por TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cnab_proc_arquivo ON cnab_processamentos (arquivo_id);
+CREATE TABLE IF NOT EXISTS cnab_registros (
+    id INTEGER PRIMARY KEY,
+    arquivo_id INTEGER NOT NULL,
+    linha INTEGER NOT NULL,
+    nosso_numero TEXT NOT NULL DEFAULT '',
+    documento TEXT NOT NULL DEFAULT '',
+    nf INTEGER,
+    vencimento TEXT,
+    valor REAL,
+    emissao TEXT,
+    ocorrencia TEXT NOT NULL DEFAULT '',
+    carteira TEXT NOT NULL DEFAULT '',
+    situacao TEXT NOT NULL DEFAULT '',
+    motivo TEXT NOT NULL DEFAULT '',
+    atualizado_em TEXT,
+    UNIQUE (arquivo_id, linha)
+);
+CREATE INDEX IF NOT EXISTS idx_cnab_registros_nf ON cnab_registros (nf);
+CREATE INDEX IF NOT EXISTS idx_cnab_registros_nn ON cnab_registros (nosso_numero);
+CREATE TABLE IF NOT EXISTS boletos_tratativas (
+    id INTEGER PRIMARY KEY,
+    nf INTEGER NOT NULL,
+    nosso_numero TEXT NOT NULL DEFAULT '',
+    vencimento TEXT,
+    valor REAL,
+    acao TEXT NOT NULL,
+    observacao TEXT NOT NULL DEFAULT '',
+    registrado_em TEXT NOT NULL,
+    registrado_por TEXT NOT NULL DEFAULT '',
+    desfeito_em TEXT,
+    desfeito_por TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_boletos_tratativas_nf ON boletos_tratativas (nf)
+"""
+MIGRACOES = {1: ESQUEMA_1, 2: ESQUEMA_2, 3: ESQUEMA_3, 4: ESQUEMA_4, 5: ESQUEMA_5, 6: ESQUEMA_6}
 
 
 def caminho_padrao():
@@ -438,3 +521,58 @@ def ultimos_retornos(conn):
 
 def retornos_do_cliente(conn, cli):
     return pd.read_sql_query("SELECT * FROM retornos_cobranca WHERE cli = ? ORDER BY id DESC", conn, params=(cli,))
+
+
+# ---------------------------------------------------------------- tratativas de boleto (v6, 14/12)
+
+def registrar_tratativa(conn, nf, acao, nosso_numero="", vencimento=None, valor=None, observacao="", por=""):
+    """Registra o que o financeiro fez com um boleto (ver cnab.ACOES_TRATATIVA). Só registro: nada vai ao banco."""
+    from .cnab import ACOES_TRATATIVA
+    if acao not in ACOES_TRATATIVA:
+        raise ValueError(f"Ação desconhecida: {acao}")
+    if acao == "outro" and not str(observacao or "").strip():
+        raise ValueError("Escreva na observação o que foi feito.")
+    cur = conn.execute(
+        "INSERT INTO boletos_tratativas (nf, nosso_numero, vencimento, valor, acao, observacao, registrado_em, "
+        "registrado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (int(nf), str(nosso_numero or ""), vencimento, None if valor is None else float(valor), acao,
+         str(observacao or "").strip(), agora(), por or ""))
+    conn.commit()
+    return cur.lastrowid
+
+
+def desfazer_tratativa(conn, id_, por=""):
+    n = conn.execute("UPDATE boletos_tratativas SET desfeito_em = ?, desfeito_por = ? WHERE id = ? AND desfeito_em IS NULL",
+                     (agora(), por or "", int(id_))).rowcount
+    conn.commit()
+    if not n:
+        raise ValueError("Tratativa não encontrada (ou já desfeita).")
+
+
+def tratativas(conn, nfs=None, todas=False):
+    """DataFrame das tratativas (mais nova primeiro). `todas` inclui as desfeitas (histórico)."""
+    sql = "SELECT * FROM boletos_tratativas"
+    cond, params = [], []
+    if not todas:
+        cond.append("desfeito_em IS NULL")
+    if nfs is not None:
+        nfs = [int(n) for n in nfs]
+        if not nfs:
+            return pd.read_sql_query(sql + " WHERE 0", conn)
+        cond.append(f"nf IN ({','.join('?' * len(nfs))})")
+        params += nfs
+    if cond:
+        sql += " WHERE " + " AND ".join(cond)
+    return pd.read_sql_query(sql + " ORDER BY id DESC", conn, params=params)
+
+
+def ultima_tratativa_por_boleto(conn, nfs=None):
+    """{nosso_numero: (acao, texto)} da tratativa ativa mais nova de cada boleto (texto = rótulo + observação)."""
+    from .cnab import ACOES_TRATATIVA
+    saida = {}
+    for r in tratativas(conn, nfs).itertuples():
+        chave = r.nosso_numero or f"{r.nf}|{r.vencimento}"
+        if chave not in saida:
+            txt = ACOES_TRATATIVA.get(r.acao, r.acao) + (f" ({r.observacao})" if r.observacao else "")
+            saida[chave] = (r.acao, txt)
+    return saida

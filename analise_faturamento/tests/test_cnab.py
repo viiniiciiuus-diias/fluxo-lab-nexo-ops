@@ -79,10 +79,10 @@ def test_conferir_com_nf_conferida_a_mao():
     import pandas as pd
     from datetime import date as _d
     rem = {"arquivo": "a", "titulos": []}
-    esp = pd.DataFrame([{"numero": 281315, "valor_total": 10.0, "qtd_parcelas": 1, "boletos_esperados": 1,
+    esp = pd.DataFrame([{"numero": 281250, "valor_total": 10.0, "qtd_parcelas": 1, "boletos_esperados": 1,
                          "situacao": "ok", "condicao": "x"}])
-    sem = cnab.conferir(rem, [rem], esp, {281315: 1})
-    com = cnab.conferir(rem, [rem], esp, {281315: 1}, conferidas={281315: "gerado no banco"})
+    sem = cnab.conferir(rem, [rem], esp, {281250: 1})
+    com = cnab.conferir(rem, [rem], esp, {281250: 1}, conferidas={281250: "gerado no banco"})
     assert sem.loc[0, "situacao"] == "conferir" and com.loc[0, "situacao"] == "conferido"
     assert "gerado no banco" in com.loc[0, "detalhe"]
 
@@ -121,11 +121,11 @@ def test_mensagem_da_remessa():
     assert c.mensagem_remessa(falt, date(2026, 11, 25)) == (
         "Boletos impressos em 24/11\n\nCLIENTE A LTDA | 281462 | 3B\nCLIENTE B LTDA | 281463 | 1B")
     # 26/11 (usuário): um bloco por dia de emissão, em ordem de data
-    dois = pd.concat([falt, pd.DataFrame({"numero": [281470], "data": ["2026-11-25T10:00:00-03:00"],
+    dois = pd.concat([falt, pd.DataFrame({"numero": [281240], "data": ["2026-11-25T10:00:00-03:00"],
                                           "destinatario": ["CLIENTE C"], "boletos_esperados": [2]})])
     assert c.mensagem_remessa(dois) == (
         "Boletos impressos em 24/11\n\nCLIENTE A LTDA | 281462 | 3B\nCLIENTE B LTDA | 281463 | 1B\n\n"
-        "Boletos impressos em 25/11\n\nCLIENTE C | 281470 | 2B")
+        "Boletos impressos em 25/11\n\nCLIENTE C | 281240 | 2B")
     assert c.mensagem_remessa(falt.iloc[0:0]) == ""
 
 
@@ -138,3 +138,22 @@ def test_remessa_com_boletos_de_dois_dias(tmp_path):
     assert cnab.dia_de_emissao(r).isoformat() == "2026-11-25"                 # o mais comum (uso antigo continua)
     assert cnab.texto_dias(cnab.dias_de_emissao(r)) == "24/11 e 25/11/2026"
     assert cnab.texto_dias(cnab.dias_de_emissao(r)[:1]) == "24/11/2026" and cnab.texto_dias([]) == "—"
+
+
+def test_valor_pendente_soma_as_duplicatas():
+    """08/12 (usuário): valor pendente do CNAB x boletos num card."""
+    import sqlite3 as _sq
+    import pandas as _pd
+    from dashboard.utils import cnab as _cnab
+    c = _sq.connect(":memory:")
+    c.execute("CREATE TABLE notas (id INTEGER PRIMARY KEY, numero TEXT NOT NULL)")   # TEXT como no banco real
+    c.execute("CREATE TABLE duplicatas (id INTEGER PRIMARY KEY, nota_id INTEGER, posicao INTEGER, n_dup TEXT, "
+              "vencimento TEXT, valor REAL)")
+    c.executemany("INSERT INTO notas VALUES (?, ?)", [(1, "101"), (2, "105")])
+    c.executemany("INSERT INTO duplicatas (nota_id, posicao, valor) VALUES (?, ?, ?)", [(1, 1, 300.0), (1, 2, 200.5)])
+    falta = _pd.DataFrame({"numero": [101, 105], "boletos_esperados": [2, 1], "valor_total": [520.0, 99.9]})
+    tabela, total = _cnab.valor_pendente(c, falta)
+    assert list(tabela["a_cobrar"]) == [500.5, 99.9]          # 101 pelas duplicatas (bonificação fora); 105 sem duplicata
+    assert total == 600.4
+    vazio, zero = _cnab.valor_pendente(c, falta.iloc[0:0])
+    assert vazio.empty and zero == 0.0

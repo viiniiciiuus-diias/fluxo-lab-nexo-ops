@@ -51,7 +51,8 @@ st.set_page_config(
 )
 
 
-st.title("🚚 Frete Analytics")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Frete Analytics", "Análise dos fretes e das cotações")
 
 
 # ============================================================

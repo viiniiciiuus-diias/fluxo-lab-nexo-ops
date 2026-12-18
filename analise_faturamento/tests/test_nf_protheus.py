@@ -109,10 +109,38 @@ def test_pedidos_x_nf_aceita_o_protheus(banco):
 def test_robo_guarda_a_nf_lida(banco, monkeypatch):
     monkeypatch.setattr(robo, "get_connection", lambda: get_connection(banco))
     r = {"cabecalho": CAB, "linha": ["", "", "000396626", "X", "000281458", "1"]}
-    assert robo.guardar_nf(r, 396626, simular=True) == "NF 281458 série 1"
+    assert robo.guardar_nf(r, 900626, simular=True) == "NF 281458 série 1"
     with closing(get_connection(banco)) as conn:
         assert nfp.nf_dos_pedidos(conn) == {}                    # simulação não grava
-    assert robo.guardar_nf(r, 396626) == "NF 281458 série 1"
+    assert robo.guardar_nf(r, 900626) == "NF 281458 série 1"
     assert robo.guardar_nf({"cabecalho": ["Numero"], "linha": ["1"]}, 1).startswith("lista sem a coluna")
     with closing(get_connection(banco)) as conn:
-        assert nfp.nf_dos_pedidos(conn) == {396626: 281458}
+        assert nfp.nf_dos_pedidos(conn) == {900626: 281458}
+
+
+def test_nf_cancelada_do_pedido(banco):
+    """10/12 (usuário: pedido 900341, NF cancelada e sem entrega): a ficha avisa quando a NF do Protheus foi cancelada."""
+    with closing(get_connection(banco)) as conn:
+        _base(conn)
+        nfp.registrar(conn, 102, 281001, "1")
+        assert nfp.nf_cancelada(conn, 102) is None                   # NF autorizada
+        conn.execute("UPDATE notas SET status = 'CANCELADA' WHERE CAST(numero AS INTEGER) = 281001")
+        assert nfp.nf_cancelada(conn, 102) == 281001
+        q = sep.quadro(conn, date(2026, 11, 24)).set_index("pedido")
+        assert q.loc[102, "situacao"] != sep.FATURADO                # volta para a lista: dá para cancelar
+        sep.cancelar_pedido(conn, 102, "NF cancelada, sem entrega")
+        assert sep.quadro(conn, date(2026, 11, 24)).set_index("pedido").loc[102, "situacao"] == sep.ENCERRADO
+        assert nfp.nf_cancelada(conn, 999) is None
+
+
+def test_nf_inutilizada_conta_como_cancelada(banco):
+    """10/12 (usuário): às vezes o cancelamento sai como inutilização: NF sem nota e dentro de uma inutilização da matriz."""
+    with closing(get_connection(banco)) as conn:
+        _base(conn)
+        nfp.registrar(conn, 102, 281700, "1")                       # NF que não existe como nota
+        assert nfp.nf_sem_efeito(conn, 102) is None                  # sem inutilização: só não importada ainda
+        conn.execute("INSERT INTO inutilizacoes (cnpj, modelo, serie, ano, n_ini, n_fin, data, cstat, arquivo, importado_em) "
+                     "VALUES ('11444777000161', '55', '1', '26', 281699, 281701, '2026-12-01', '102', 'INUT.xml', '2026-12-01')")
+        assert nfp.nf_sem_efeito(conn, 102) == (281700, "inutilizada") and nfp.nf_cancelada(conn, 102) == 281700
+        nfp.registrar(conn, 102, 281001, "1")                       # leitura nova com NF autorizada: vale a nova
+        assert nfp.nf_sem_efeito(conn, 102) is None

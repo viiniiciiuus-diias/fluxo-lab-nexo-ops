@@ -34,6 +34,7 @@ from pathlib import Path
 import pandas as pd
 
 from cotacao import atualizador, config, registro
+from cotacao.rede_cache import em_segundo_plano
 
 # Portfólio: as pastas da rede da empresa viraram pastas locais em demo_dados/rede (DEMO_REDE troca o lugar).
 REDE_DEMO = os.environ.get("DEMO_REDE") or str(Path(__file__).resolve().parents[3] / "demo_dados" / "rede")
@@ -379,7 +380,7 @@ def transporte_trocado(conn):
 
 
 def trocar_transporte(conn, nfs, destino, por=""):
-    """01/12 (usuário: NF 281531 da Kronos vai no nosso carro): a NF aparece para o romaneio de `destino` em vez do
+    """01/12 (usuário: NF 281170 da Kronos vai no nosso carro): a NF aparece para o romaneio de `destino` em vez do
     transporte do XML. CORREIOS usa a marca dos Correios (13/11, rastreio). A troca anterior da NF fica desfeita."""
     destino = (destino or "").strip().upper()
     if not destino:
@@ -601,7 +602,7 @@ def salvar_canhoto(conn, nf, dados, por="", romaneio_id=None, pasta=None, sufixo
         destino, versao = pasta / f"{nome}{ext}", versao + 1
     with open(destino, "xb") as f:          # "x": falha se o arquivo aparecer no meio do caminho
         f.write(dados)
-    _CACHE_PASTA["quando"] = 0.0
+    _canhotos_bg.clear()
     conn.execute("INSERT INTO canhotos (nf, romaneio_id, arquivo, enviado_em, enviado_por) VALUES (?,?,?,?,?)",
                  (int(nf), romaneio_id, str(destino), registro.agora(), por or ""))
     conn.execute("UPDATE canhotos_ausentes SET desfeito_em = ? WHERE nf = ? AND desfeito_em IS NULL",
@@ -696,30 +697,34 @@ def nf_do_arquivo(nome):
         return None
     m = RE_CANHOTO_LIVRE.search(Path(nome).stem)
     return int(m.group(1)) if m else None
-_CACHE_PASTA = {"quando": 0.0, "pasta": None, "arquivos": {}}
-
-
-def canhotos_na_pasta(pasta=None, segundos=60):
-    """{nf: arquivo} dos canhotos da pasta da rede (24/11: a página Faturar do faturamento também envia canhoto para
-    a mesma pasta; a pasta é a fonte comum). Lista guardada por 60 s; rede fora do ar = {}."""
-    import time
-    pasta = Path(pasta) if pasta else pasta_canhotos()
-    if _CACHE_PASTA["pasta"] == str(pasta) and time.time() - _CACHE_PASTA["quando"] < segundos:
-        return _CACHE_PASTA["arquivos"]
+def _listar_canhotos(pasta_txt):
     achados = {}
     try:
-        for e in os.scandir(pasta):
+        for e in os.scandir(pasta_txt):
             nf = nf_do_arquivo(e.name)
             if nf is not None:
                 # mais de um arquivo da mesma NF: vale o mais recente; mesma hora, a maior versão (_v2...)
                 quando = (e.stat().st_mtime, versao_do_arquivo(e.name))
                 if nf not in achados or quando > achados[nf][0]:
-                    achados[nf] = (quando, str(Path(pasta) / e.name))
+                    achados[nf] = (quando, str(Path(pasta_txt) / e.name))
     except OSError:
         return {}
-    arquivos = {nf: arq for nf, (_, arq) in achados.items()}
-    _CACHE_PASTA.update(quando=time.time(), pasta=str(pasta), arquivos=arquivos)
-    return arquivos
+    return {nf: arq for nf, (_, arq) in achados.items()}
+
+
+# 15/12 (rede lenta travava o portal: o aviso do menu lateral lê esta pasta em toda página): leitura em segundo plano,
+# a página usa a última lista guardada (cotacao/rede_cache.py).
+_canhotos_bg = em_segundo_plano(validade=60, espera=3, padrao={})(_listar_canhotos)
+
+
+def canhotos_na_pasta(pasta=None, segundos=60):
+    """{nf: arquivo} dos canhotos da pasta da rede (24/11: a página Faturar do faturamento também envia canhoto para
+    a mesma pasta; a pasta é a fonte comum). Relida em segundo plano a cada 60 s; rede fora do ar = {}.
+    `segundos=0` lê direto (testes)."""
+    pasta = Path(pasta) if pasta else pasta_canhotos()
+    if segundos <= 0:
+        return _listar_canhotos(str(pasta))
+    return _canhotos_bg(str(pasta))
 
 
 def canhotos(conn, pasta=None):
@@ -1422,17 +1427,28 @@ def buscar_romaneios(conn, numero, conn_fat=None):
 _DOC_LIDO = {}
 
 
+_DOC_POR_CAMINHO = {}
+DOC_REVER_S = 600     # 15/12: documento do romaneio relido da rede no máximo a cada 10 min
+
+
 def dados_do_documento(arquivo):
     """Placa/veículo e motorista escritos no .docx do romaneio (26/11, usuário: "não tem o nome do motorista").
 
     O da transportadora não fica no banco (dado pessoal: só no documento, decisão de 12/11), então é LIDO do documento
     na hora de mostrar, nada é gravado. CPF não é lido. Linha em branco ("____") = vazio. Lido uma vez por versão do
     arquivo (data de modificação na chave). Documento fora do alcance (rede) = vazio."""
+    import time
     vazio = {"placa": "", "motorista": ""}
+    # 15/12 (rede lenta: a lista do Saídas do dia conferia a data de cada documento na rede a cada abertura): o que foi
+    # lido de um caminho vale por DOC_REVER_S sem ir à rede.
+    recente = _DOC_POR_CAMINHO.get(str(arquivo))
+    if recente and time.monotonic() - recente[0] < DOC_REVER_S:
+        return recente[1]
     try:
         caminho = Path(str(arquivo))
         chave = (str(caminho), caminho.stat().st_mtime)
     except (OSError, TypeError, ValueError):
+        _DOC_POR_CAMINHO[str(arquivo)] = (time.monotonic(), vazio)
         return vazio
     if chave not in _DOC_LIDO:
         achado = dict(vazio)
@@ -1446,6 +1462,7 @@ def dados_do_documento(arquivo):
         except Exception:
             pass
         _DOC_LIDO[chave] = achado
+    _DOC_POR_CAMINHO[str(arquivo)] = (time.monotonic(), _DOC_LIDO[chave])
     return _DOC_LIDO[chave]
 
 

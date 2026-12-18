@@ -16,7 +16,8 @@ from urllib.parse import quote, urlsplit
 import segno
 from flask import Flask, abort, g, jsonify, make_response, redirect, render_template, request
 
-from . import banco, config, contas, estoque, protecao, registro, senhas, totp
+from . import banco, config, contas, estoque, painel, protecao, registro, senhas, temas, totp
+from . import menu as menu_lateral
 from .banco import agora, permissoes_do_usuario
 
 CSP_PADRAO = ("default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; "
@@ -26,8 +27,21 @@ CSP_PADRAO = ("default-src 'none'; style-src 'self'; img-src 'self' data:; form-
 CSP_ESTOQUE = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
                "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
+# 17/12 (redesign): tela inicial e Aparência com o arquivo /static/tema.js (esfera decorativa e prévia do tema).
+# Só script do próprio portal; nada embutido nem de fora, nada de connect-src.
+CSP_COM_SCRIPT = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; "
+                  "frame-ancestors 'none'; base-uri 'none'")
+
+# Login (14/12): só o arquivo /static/entrar.js (botão de mostrar a senha); nada embutido nem de fora, nada de connect-src.
+CSP_ENTRAR = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; "
+              "frame-ancestors 'none'; base-uri 'none'")
+
+# 14/12 (usuário: mensagens mais claras). De propósito NÃO diz se o erro foi o usuário ou a senha: dizer "usuário não
+# existe" deixaria qualquer um descobrir quais logins existem. Fica mais claro no que fazer, não no porquê.
 MENSAGENS_LOGIN = {
-    "invalido": "Usuário ou senha inválidos.",
+    "invalido": "Usuário ou senha incorretos. Confira os dois (e se o Caps Lock está ligado) e tente de novo.",
+    "vazio": "Preencha o usuário e a senha.",
+    "falha": "Não foi possível entrar agora. Tente de novo em instantes; se continuar, avise o administrador.",
     "bloqueado": f"Muitas tentativas erradas. Tente de novo em {config.BLOQUEIO_MIN} minutos "
                  "ou peça ao administrador para desbloquear.",
     "ip_bloqueado": f"Muitas tentativas erradas deste computador. Aguarde {config.BLOQUEIO_MIN} minutos.",
@@ -46,7 +60,15 @@ def criar_app(caminho_banco=None):
     @app.context_processor
     def _tema():
         valor = request.cookies.get(config.COOKIE_TEMA)
-        return {"tema": valor if valor in config.TEMAS else "claro"}   # portfólio: padrão claro
+        # 17/12: cor de destaque de cada pessoa (tabela preferencias_usuario); sem sessão ou sem escolha = padrão
+        s = g.get("sessao")
+        pref = {"destaque": temas.PADRAO, "efeitos": True, "escolhido": False}
+        if s and s.get("usuario_id"):
+            try:
+                pref = banco.preferencias(conn(), s["usuario_id"])
+            except Exception:   # noqa: BLE001  preferência com defeito não pode impedir a página: fica o padrão
+                app.logger.exception("preferências do usuário")
+        return {"tema": valor if valor in config.TEMAS else "escuro", "pref": pref}
 
     with app.app_context():
         conn = banco.conectar(caminho_banco)
@@ -124,6 +146,16 @@ def criar_app(caminho_banco=None):
     def pagina(nome, **dados):
         s = g.get("sessao")
         dados.setdefault("csrf", s["csrf"] if s else request.cookies.get(config.COOKIE_CSRF, ""))
+        if s and s.get("etapa") == "ok":
+            # 14/12 (usuário: o Mapa 3D parecia "uma tela sem saída"): menu "Páginas" no topo de todas as telas do portal,
+            # com as páginas liberadas por grupo, na ordem do menu lateral dos painéis
+            # 17/12 (usuário): mesmo menu dos painéis (grupos que abrem e fecham, com ícone, na ordem de uso)
+            dados.setdefault("menu_paginas", menu_lateral.organizar(config.menu_do_usuario(s["permissoes"])))
+            # 17/12 (redesign): barra do topo com busca, avisos e a hora dos dados (o retrato já lido; nada consultado a mais)
+            try:
+                dados.setdefault("barra", painel.barra(s["permissoes"]))
+            except Exception:   # noqa: BLE001
+                app.logger.exception("barra do topo")
         return render_template(nome, sessao=s, **dados)
 
     # ------------------------------------------------------- proteções gerais
@@ -206,14 +238,22 @@ def criar_app(caminho_banco=None):
         if not csrf:
             csrf = g.novo_csrf = secrets.token_urlsafe(24)
         volta = volta_segura(request.values.get("volta"))
+        g.csp = CSP_ENTRAR
         if request.method == "GET":
             if sessao_atual():
                 return redirect(volta)
             return pagina("entrar.html", csrf=csrf, volta=volta, erro=None)
-        situacao, token = contas.entrar(conn(), request.form.get("login", "")[:60],
-                                        request.form.get("senha", "")[:200], ip(),
-                                        request.headers.get("User-Agent", ""),
-                                        manter=request.form.get("manter") == "1")
+        login, senha = request.form.get("login", "")[:60], request.form.get("senha", "")[:200]
+        if not login.strip() or not senha:
+            # campo vazio não é tentativa: não conta para o bloqueio nem vai ao registro
+            return pagina("entrar.html", csrf=csrf, volta=volta, erro=MENSAGENS_LOGIN["vazio"],
+                          login=login, campo_vazio="login" if not login.strip() else "senha"), 400
+        try:
+            situacao, token = contas.entrar(conn(), login, senha, ip(), request.headers.get("User-Agent", ""),
+                                            manter=request.form.get("manter") == "1")
+        except Exception:   # noqa: BLE001  banco ocupado/indisponível: mensagem simples, detalhe só no log
+            app.logger.exception("login: falha ao conferir")
+            return pagina("entrar.html", csrf=csrf, volta=volta, erro=MENSAGENS_LOGIN["falha"], login=login), 503
         if token is None:
             return pagina("entrar.html", csrf=csrf, volta=volta, erro=MENSAGENS_LOGIN[situacao],
                           login=request.form.get("login", "")[:60]), 401
@@ -254,8 +294,54 @@ def criar_app(caminho_banco=None):
                         httponly=False, samesite="Lax")
         return resp
 
-    @app.route("/sair")
+    @app.route("/tema.css")
+    def tema_css():
+        """17/12: as cores do tema da pessoa (depois do portal.css). `previa` = mostrar outra cor sem gravar
+        (tela Aparência). Sem sessão: o tema padrão."""
+        s = contas.sessao(conn(), request.cookies.get(config.COOKIE_SESSAO), ip(), tocar=False)
+        destaque = banco.preferencias(conn(), s["usuario_id"])["destaque"] if s else temas.PADRAO
+        previa = temas.normalizar(request.args.get("previa"))
+        modo = request.cookies.get(config.COOKIE_TEMA)
+        resp = make_response(temas.css(previa or destaque, "claro" if modo == "claro" else "escuro"))
+        resp.headers["Content-Type"] = "text/css; charset=utf-8"
+        return resp
+
+    @app.route("/aparencia", methods=["GET", "POST"])
+    @exige()
+    def aparencia():
+        """17/12: cada pessoa escolhe a cor de destaque (vale só para ela, em qualquer computador)."""
+        s = g.sessao
+        erro = None
+        if request.method == "POST":
+            if request.form.get("acao") == "padrao":
+                banco.gravar_preferencias(conn(), s["usuario_id"], temas.PADRAO, True)
+                return redirect("/aparencia?salvo=padrao")
+            escolha = request.form.get("tema", "")
+            valor = request.form.get("cor", "") if escolha == "personalizado" else escolha
+            try:
+                banco.gravar_preferencias(conn(), s["usuario_id"], valor, request.form.get("efeitos") == "1")
+                return redirect("/aparencia?salvo=1")
+            except ValueError:
+                erro = "Escolha um dos temas ou uma cor válida."
+        g.csp = CSP_COM_SCRIPT
+        pref = banco.preferencias(conn(), s["usuario_id"])
+        presets = [{"id": k, "nome": n, "cor": a, "cor2": b, "fundo": temas.tokens(k)["--asfalto"]}
+                   for k, (n, a, b) in temas.PRESETS.items()]
+        personalizada = pref["destaque"] if pref["destaque"].startswith("#") else "#3B82F6"
+        return pagina("aparencia.html", presets=presets, personalizada=personalizada, erro=erro,
+                      medida=temas.resumo(pref["destaque"]), salvo=request.args.get("salvo"))
+
+    @app.route("/sair", methods=["GET", "POST"])
     def sair():
+        """14/12 (usuário: sair por engano): o link Sair abre uma confirmação; só o POST (com o código CSRF,
+        conferido em _antes) encerra a sessão. Sem sessão, vai direto para o login."""
+        s = contas.sessao(conn(), request.cookies.get(config.COOKIE_SESSAO), ip(), tocar=False)
+        if request.method == "GET" and s:
+            g.sessao = s
+            volta = urlsplit(request.referrer or "")
+            voltar = (volta.path + (f"?{volta.query}" if volta.query else "")
+                      if volta.netloc == request.host and volta.path.startswith("/") and volta.path != "/sair" else "/")
+            return pagina("sair.html", voltar=voltar)
         contas.sair(conn(), request.cookies.get(config.COOKIE_SESSAO), ip())
         return apagar_cookie(redirect("/entrar"))
 
@@ -289,10 +375,19 @@ def criar_app(caminho_banco=None):
         for _app, _pag, titulo, grupo, descricao, permissao, url in config.PAGINAS_PORTAL:
             if permissao in s["permissoes"]:
                 grupos.setdefault(grupo, []).append({"titulo": titulo, "descricao": descricao, "url": url})
+        # 14/12 (tela inicial "centro de comando"): grupos na ordem do menu lateral; resumo do retrato dos painéis
+        grupos = {gr: grupos[gr] for gr in sorted(grupos, key=lambda x: (painel.ORDEM_GRUPOS.index(x)
+                                                                         if x in painel.ORDEM_GRUPOS else 99))}
         servicos = None
         if config.ADMIN in s["permissoes"] and not config.DEMO:   # demo: painéis em outro servidor, não nesta máquina
             servicos = {nome: _porta_aberta(porta) for nome, porta in config.APPS.items()}
-        return pagina("inicio.html", grupos=grupos, servicos=servicos,
+        g.csp = CSP_COM_SCRIPT   # 17/12: esfera decorativa (static/tema.js)
+        try:
+            v = painel.vista(s["permissoes"], painel.mais_usadas(conn(), s["login"], s["permissoes"]))
+        except Exception:   # noqa: BLE001  o retrato com defeito não pode impedir a entrada: fica só o catálogo
+            app.logger.exception("tela inicial: retrato dos painéis")
+            v = None
+        return pagina("inicio.html", grupos=grupos, servicos=servicos, v=v, total_paginas=sum(map(len, grupos.values())),
                       pode_alterar=config.ALTERAR_DADOS in s["permissoes"], celular=_endereco_celular())
 
     # ------------------------------------------------------- 27/11: abrir no celular
@@ -655,9 +750,17 @@ def criar_app(caminho_banco=None):
             c.execute("UPDATE sessoes SET ultima_pagina = ? WHERE id = ?", (permissao, s["id"]))
             registro.registrar(c, "pagina" if permitido else "acesso_negado", s["login"],
                                str(dados.get("ip", "")) or s["ip"], permissao)
+        pref = banco.preferencias(c, s["usuario_id"])   # 17/12: tema da pessoa (usado pelos painéis)
         return jsonify({"ok": True, "login": s["login"], "nome": s["nome"], "perfil": s["perfil"],
                         "permissoes": s["permissoes"], "permitido": permitido,
-                        "menu": config.menu_do_usuario(s["permissoes"])})
+                        "tema": {"destaque": pref["destaque"], "efeitos": pref["efeitos"]},
+                        # 17/12 (tema global): as cores prontas dos dois modos, da mesma conta do /tema.css. Os painéis
+                        # só aplicam; não calculam cor (uma conta só, a mesma do portal).
+                        "cores": {"escuro": temas.tokens(pref["destaque"], "escuro"),
+                                  "claro": temas.tokens(pref["destaque"], "claro")},
+                        "menu": config.menu_do_usuario(s["permissoes"]),
+                        # 17/12 (menu do topo): a organização por módulo sai daqui (servidor/menu.py), a mesma do portal
+                        "modulos": menu_lateral.organizar(config.menu_do_usuario(s["permissoes"]))})
 
     return app
 

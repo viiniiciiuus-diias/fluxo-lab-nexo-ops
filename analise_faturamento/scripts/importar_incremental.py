@@ -55,7 +55,7 @@ LOCK_PATH = DATA_DIR / "importacao.lock"
 LOCK_EXPIRA_SEGUNDOS = 30 * 60
 # Arquivo modificado há menos tempo que isso pode estar sendo copiado: espera.
 ESPERA_ARQUIVO_RECENTE = 15
-# 24/11: arquivo com data NO FUTURO (caso 281469/281470: +16 min; o relógio DESTE PC estava ~23 min atrasado,
+# 24/11: arquivo com data NO FUTURO (caso 281230/281240: +16 min; o relógio DESTE PC estava ~23 min atrasado,
 # sem sincronizar com servidor de hora) não está
 # "sendo copiado": era pulado até o relógio daqui alcançar. Agora confere se o arquivo parou de mudar
 # (tamanho e data iguais depois de ESPERA_ESTAVEL s) e importa, com aviso.
@@ -270,7 +270,7 @@ def processar_fontes(conn, fontes, execucao_id, contagem, avisos, agora=None):
             pendentes_commit += 1
             if pendentes_commit >= COMMIT_A_CADA:
                 conn.execute("COMMIT")
-                conn.execute("BEGIN")
+                conn.execute("BEGIN IMMEDIATE")
                 pendentes_commit = 0
 
 
@@ -280,6 +280,16 @@ def _excel_pendente(conn, execucao_id):
         (execucao_id,),
     ).fetchone()
     return ultima is not None and str(ultima["excel"]).startswith("pendente")
+
+
+def _subir_foto_qualidade():
+    """Sobe scripts/foto_qualidade.py sem janela e sem esperar (16/12)."""
+    import subprocess
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    executavel = str(pythonw if pythonw.exists() else sys.executable)
+    subprocess.Popen([executavel, "-m", "scripts.foto_qualidade"], cwd=str(PROJECT_ROOT),
+                     creationflags=0x00000008 | 0x00000200,   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 
 
 def _escrever_log(linha):
@@ -335,7 +345,11 @@ def executar(acionado_por="manual", fontes=None, db_path=None, excel_path=None,
                                        "pedidos_novos", "cce_novas")}
             avisos = resumo["avisos"]
 
-            conn.execute("BEGIN")
+            # 16/12: IMMEDIATE = pega a vez de gravar já no início. Com BEGIN simples a importação lia (trava de leitura) e,
+            # quando ia gravar, o robô já estava esperando para gravar: o SQLite desfaz o impasse derrubando um dos dois na hora
+            # ("database is locked" em 4 s, sem usar os 30 s de espera). Com o lote de pedidos antigos o robô grava a cada ~10 s
+            # e TODA importação falhava. Agora quem espera é o robô (até 30 s).
+            conn.execute("BEGIN IMMEDIATE")
             try:
                 processar_fontes(conn, fontes, execucao_id, contagem, avisos)
                 if pasta_pedidos:
@@ -389,6 +403,20 @@ def executar(acionado_por="manual", fontes=None, db_path=None, excel_path=None,
                         resumo["copia_excel"] = str(gravada)
                 except Exception as exc:
                     avisos.append(f"Cópia diária em Excel (separação e romaneios) falhou ({type(exc).__name__}: {exc}).")
+                # 14/12 (usuário): cópia diária também dos PEDIDOS e das NOTAS FISCAIS, e limpeza das cópias antigas
+                # (fica o último de cada mês e os últimos 7 dias; só apaga o que o arquivo que fica já tem).
+                try:
+                    from dashboard.utils import exportar_registros
+
+                    novos = exportar_registros.copia_diaria(conn)
+                    if novos:
+                        resumo["copia_excel_registros"] = [str(x) for x in novos]
+                        limpeza = exportar_registros.limpar_copias()
+                        if limpeza["apagados"] or limpeza["mantidos"]:
+                            resumo["limpeza_excel"] = {"apagados": len(limpeza["apagados"]),
+                                                       "mantidos": len(limpeza["mantidos"])}
+                except Exception as exc:
+                    avisos.append(f"Cópia diária em Excel (pedidos e notas) falhou ({type(exc).__name__}: {exc}).")
 
             situacao = "com erros" if contagem["erros"] else "ok"
             fontes_fora = [a for a in avisos if a.startswith("Fonte ")]
@@ -492,6 +520,41 @@ def main(argv=None):
                 liquidados_do_banco()
         except Exception as exc:  # noqa: BLE001
             _escrever_log(json.dumps({"em": now_iso(), "liquidados_banco": f"{type(exc).__name__}: {exc}"},
+                                     ensure_ascii=False))
+
+    # 14/12 (usuário: tela inicial "centro de comando"): retrato para o portal (data/painel_inicio.json), com as contas
+    # das páginas. Falha vai para o log e não muda o resultado da importação.
+    if args.origem == "agendador" and not args.simular:
+        try:
+            from dashboard.utils.painel_inicio import gravar as gravar_painel
+            gravar_painel()
+        except Exception as exc:  # noqa: BLE001
+            _escrever_log(json.dumps({"em": now_iso(), "painel_inicio": f"{type(exc).__name__}: {exc}"},
+                                     ensure_ascii=False))
+
+    # 08/12 (usuário: "Feriados + registro"): previsão de faturamento do dia gravada em data/previsoes.db, uma vez por
+    # dia útil (conferência barata antes; só lê o banco de notas quando ainda não gravou). Falha vai para o log.
+    if args.origem == "agendador" and not args.simular:
+        try:
+            from dashboard.utils.previsoes_db import registrar_do_dia
+            gravadas = registrar_do_dia()
+            if gravadas:
+                _escrever_log(json.dumps({"em": now_iso(), "previsao_do_dia": gravadas}, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            _escrever_log(json.dumps({"em": now_iso(), "previsao_do_dia": f"{type(exc).__name__}: {exc}"},
+                                     ensure_ascii=False))
+
+    # 15/12 (usuário: qualidade de clientes, 1ª versão): foto do dia em data/qualidade_clientes.db, uma vez por dia útil
+    # a partir das 10h (o financeiro atualiza as planilhas de manhã). Só lê planilhas e banco; falha vai para o log.
+    # 16/12 (usuário: "Sim, separar"): o cálculo (~1 min) roda em segundo plano (scripts/foto_qualidade.py); aqui só a
+    # conferência rápida, para a importação de 5 em 5 min não esperar.
+    if args.origem == "agendador" and not args.simular:
+        try:
+            from dashboard.utils.qualidade_db import precisa_foto
+            if precisa_foto():
+                _subir_foto_qualidade()
+        except Exception as exc:  # noqa: BLE001
+            _escrever_log(json.dumps({"em": now_iso(), "qualidade_clientes": f"{type(exc).__name__}: {exc}"},
                                      ensure_ascii=False))
 
     print("SIMULAÇÃO (banco real não alterado)" if args.simular else "IMPORTAÇÃO")

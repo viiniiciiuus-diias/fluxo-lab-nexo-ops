@@ -83,13 +83,57 @@ def localizar(padrao, variavel):
     return None, "indisponível"
 
 
+def _procurar_na_rede(padrao):
+    """Planilha mais nova da pasta da rede, já copiada para data/cache se mudou. None se a rede não respondeu."""
+    na_rede = _mais_recente(pasta_consulta(), padrao)
+    if na_rede:
+        _atualizar_cache(na_rede)
+    return na_rede
+
+
+def _procurar_bg():
+    from cotacao.rede_cache import em_segundo_plano
+    if not _PROCURA:
+        _PROCURA.append(em_segundo_plano(validade=60, espera=5)(_procurar_na_rede))
+    return _PROCURA[0]
+
+
+_PROCURA = []
+
+
+def localizar_para_ler(padrao, variavel):
+    """15/12 (rede lenta travava as páginas): para LER, usa a cópia de data/cache quando ela é igual à da rede (mesmo nome
+    e mesma data, `copy2` guarda a data). A procura na rede e a cópia nova rodam em segundo plano (cotacao/rede_cache.py);
+    a página nunca espera a rede mais que alguns segundos. Origem "rede" = em dia com a rede; "cópia local" = a rede não
+    respondeu (pode estar desatualizada). Para GRAVAR na planilha oficial use `localizar` (caminho da rede)."""
+    if os.environ.get(variavel):
+        return Path(os.environ[variavel]), "variável de ambiente"
+    na_rede = _procurar_bg()(padrao)
+    copia = _mais_recente(PASTA_CACHE, padrao)
+    if na_rede and copia:
+        try:
+            if copia.name == na_rede.name and copia.stat().st_mtime >= na_rede.stat().st_mtime:
+                return copia, "rede"
+        except OSError:                # a rede caiu depois da procura: fica a cópia
+            return copia, "cópia local"
+        return na_rede, "rede"         # cópia ainda não terminou: lê da rede, como antes
+    if na_rede:
+        return na_rede, "rede"
+    if copia:
+        return copia, "cópia local"
+    return None, "indisponível"
+
+
 def tabela_transportadoras():
-    """Estados x transportadoras e medidas das caixas (aceita espaço ou _ no nome)."""
-    return localizar("FRETES*ESTADOS*TRANSP*.xlsx", "FRETE_TABELA_TRANSPORTADORAS")
+    """Estados x transportadoras e medidas das caixas (aceita espaço ou _ no nome). Só leitura."""
+    return localizar_para_ler("FRETES*ESTADOS*TRANSP*.xlsx", "FRETE_TABELA_TRANSPORTADORAS")
 
 
-def planilha_fretes():
-    """FRETES MENSAIS - <ano>.xlsx"""
+def planilha_fretes(para_ler=False):
+    """FRETES MENSAIS - <ano>.xlsx. `para_ler=True`: cópia local em dia (ver `localizar_para_ler`); sem: o caminho da rede
+    (o Atualizar planilha GRAVA nele)."""
+    if para_ler:
+        return localizar_para_ler("FRETES MENSAIS*.xlsx", "FRETE_PLANILHA_FRETES")
     return localizar("FRETES MENSAIS*.xlsx", "FRETE_PLANILHA_FRETES")
 
 

@@ -16,7 +16,7 @@ exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para 
 from utils import relatorios as rel
 from utils.auth import require_login
 from utils.data_loader import carregar_dados, carregar_fretes
-from utils.filters import FILTER_KEYS, aplicar_filtros, filtros_fretes
+from utils.filters import aplicar_filtros, filtros_fretes
 from utils.ui import (
     aplicar_tema,
     estilizar_linha_suave,
@@ -81,8 +81,9 @@ except FileNotFoundError:
 regioes_sel, transportadoras_sel = filtros_fretes(fretes)
 
 inicio, fim = st.session_state["periodo_efetivo"]
-ufs_sel = st.session_state.get(FILTER_KEYS["uf"], [])
-clientes_sel = st.session_state.get(FILTER_KEYS["cliente"], [])
+_efetivos = st.session_state.get("filtros_efetivos", {})   # 14/12: filtros da barra desta página
+ufs_sel = _efetivos.get("uf", [])
+clientes_sel = _efetivos.get("cliente", [])
 
 df = rel.filtrar_fretes_globais(
     fretes, notas, notas_filtradas, inicio, fim, ufs_sel, clientes_sel

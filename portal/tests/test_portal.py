@@ -57,8 +57,8 @@ def test_senha_errada_mensagem_generica_e_bloqueio(cliente, app):
     r1 = entrar(cliente, senha="errada errada 1")
     r2 = entrar(cliente, login="ninguem", senha="errada errada 1")
     assert r1.status_code == r2.status_code == 401
-    assert "Usuário ou senha inválidos" in r1.get_data(as_text=True)
-    assert "Usuário ou senha inválidos" in r2.get_data(as_text=True)  # não revela quem existe
+    assert "Usuário ou senha incorretos" in r1.get_data(as_text=True)
+    assert "Usuário ou senha incorretos" in r2.get_data(as_text=True)  # não revela quem existe
     for _ in range(config.TENTATIVAS_MAX - 1):
         entrar(cliente, senha="errada errada 1")
     r = entrar(cliente)  # agora nem a senha certa entra
@@ -85,7 +85,7 @@ def test_volta_so_para_o_proprio_portal(cliente):
     for ruim in ("https://malicioso.test/", "//malicioso.test", "/\\malicioso.test", "/interno/sessao"):
         r = entrar(cliente, volta=ruim)
         assert r.headers["Location"] == "/"
-        get(cliente, "/sair")
+        post(cliente, "/sair", {})
     r = entrar(cliente, volta="/faturamento/Vendas")
     assert r.headers["Location"] == "/faturamento/Vendas"
 
@@ -96,12 +96,44 @@ def test_cabecalhos_de_seguranca(cliente):
     assert r.headers["X-Frame-Options"] == "DENY" and r.headers["Cache-Control"] == "no-store"
 
 
+def test_login_com_campo_vazio_e_botao_de_mostrar_a_senha(cliente, app):
+    """14/12: campo vazio tem mensagem própria e não conta como tentativa; o login carrega só o script do portal."""
+    r = get(cliente, "/entrar")
+    csp = r.headers["Content-Security-Policy"]
+    assert "script-src 'self'" in csp and "unsafe" not in csp and "connect-src" not in csp
+    texto = r.get_data(as_text=True)
+    assert 'src="/static/entrar.js"' in texto and 'type="button" class="olho"' in texto
+    assert "script-src" not in get(cliente, "/sair").headers.get("Content-Security-Policy", "script-src")
+    r = cliente.post("/entrar", base_url=f"https://{HOST}", headers={"Origin": f"https://{HOST}"},
+                     data={"csrf": csrf_de(get(cliente, "/entrar")), "login": "chefe", "senha": ""})
+    assert r.status_code == 400 and "Preencha o usuário e a senha." in r.get_data(as_text=True)
+    c = _conn(app)
+    assert c.execute("SELECT COUNT(*) FROM registro WHERE evento LIKE 'login%'").fetchone()[0] == 0
+    js = get(cliente, "/static/entrar.js").get_data(as_text=True)
+    assert "fetch" not in js and "localStorage" not in js and "cookie" not in js   # a senha não sai do campo
+
+
 def test_sair_encerra_a_sessao_no_servidor(cliente, app):
     entrar(cliente)
-    get(cliente, "/sair")
+    post(cliente, "/sair", {})
     assert get(cliente, "/").status_code == 302
     c = _conn(app)
     assert c.execute("SELECT motivo_fim FROM sessoes").fetchone()[0] == "saiu"
+
+
+def test_sair_pede_confirmacao_e_so_o_post_encerra(cliente, app):
+    """14/12: o link Sair abre uma confirmação (GET não encerra nada); POST sem o código CSRF é recusado."""
+    entrar(cliente)
+    r = get(cliente, "/sair", headers={"Referer": f"https://{HOST}/admin/usuarios"})
+    texto = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Sair do portal?" in texto and 'href="/admin/usuarios"' in texto
+    assert get(cliente, "/").status_code == 200          # continua logado
+    r = cliente.post("/sair", base_url=f"https://{HOST}", headers={"Origin": f"https://{HOST}"}, data={"csrf": "errado"})
+    assert r.status_code == 403
+    assert get(cliente, "/").status_code == 200
+    assert post(cliente, "/sair", {}).headers["Location"] == "/entrar"
+    assert get(cliente, "/").status_code == 302
+    assert get(cliente, "/sair").headers["Location"] == "/entrar"   # sem sessão: direto para o login
 
 
 def test_sessao_parada_expira(cliente, app):
@@ -124,7 +156,7 @@ def _criar(cliente, login, perfil):
 def test_admin_cria_usuario_que_troca_a_senha_no_primeiro_acesso(cliente, app):
     entrar(cliente)
     provisoria = _criar(cliente, "ana", "Logística")
-    get(cliente, "/sair")
+    post(cliente, "/sair", {})
     r = entrar(cliente, "ana", provisoria)
     assert r.headers["Location"] == "/trocar-senha"
     assert get(cliente, "/").headers["Location"] == "/trocar-senha"  # nada antes de trocar
@@ -211,7 +243,7 @@ def test_sessao_para_os_paineis_e_registro_da_pagina(cliente, app):
     assert dados["permitido"] and dados["login"] == "chefe" and "alterar_dados" in dados["permissoes"]
     # 23/11: menu lateral dos painéis com as páginas dos DOIS painéis, por grupo
     grupos = [g["grupo"] for g in dados["menu"]]
-    assert grupos == ["Faturamento", "Controle", "Fitora", "Fretes", "Financeiro", "Estoque"]   # 26/11: Estoque (portal); 02/12: Financeiro
+    assert grupos == ["Vendas e análises", "Notas e exceções", "Hoje", "Pedidos", "Filial e estoque", "Expedição e fretes", "Financeiro"]   # 14/12: grupos pelo fluxo (a ordem do menu lateral é a ORGANIZACAO dos painéis)
     urls = [i["url"] for g in dados["menu"] for i in g["itens"]]
     assert "/faturamento/Vendas" in urls and "/fretes/Cotacoes" in urls and "/fretes/" in urls
     cliente.post("/interno/sessao", base_url=f"https://{HOST}", json={"token": token, "app": "faturamento", "pagina": "Vendas"})  # rerun
@@ -231,7 +263,7 @@ def test_dois_fatores(cliente, app):
     c = _conn(app)
     guardado = c.execute("SELECT totp_segredo FROM usuarios WHERE login='chefe'").fetchone()[0]
     assert segredo.encode() not in guardado  # cifrado pelo Windows (DPAPI)
-    get(cliente, "/sair")
+    post(cliente, "/sair", {})
     r = entrar(cliente)
     assert r.headers["Location"].startswith("/entrar/codigo")
     assert get(cliente, "/").status_code == 302  # só a senha não basta
@@ -259,7 +291,7 @@ def test_contas_criar_usuario_valida(app):
 def test_tema_claro_e_escuro(cliente):
     """25/11 (usuário): tema escolhido no rodapé; o mesmo cookie dos painéis. Volta só para página deste site."""
     pagina = get(cliente, "/entrar").get_data(as_text=True)
-    assert 'data-tema="claro"' in pagina and 'href="/tema/escuro"' in pagina          # portfólio: padrão claro
+    assert 'data-tema="escuro"' in pagina and 'href="/tema/claro"' in pagina          # padrão escuro (design system)
     resp = cliente.get("/tema/escuro", base_url="https://portal.test",
                        headers={"Referer": "https://portal.test/entrar?volta=/"})
     assert resp.status_code == 302 and resp.headers["Location"].endswith("/entrar")
@@ -344,6 +376,89 @@ def test_banco_v2_ganha_manter_conectado_com_backup(tmp_path):
     velho.close()
     conn = banco.conectar(caminho)
     assert "manter" in {l[1] for l in conn.execute("PRAGMA table_info(sessoes)")}
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
-    assert list((tmp_path / "backups").glob("portal_antes_v3_*.db"))
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == banco.VERSAO    # 17/12: v4 (preferências)
+    assert list((tmp_path / "backups").glob(f"portal_antes_v{banco.VERSAO}_*.db"))
+    assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'preferencias_usuario'").fetchone()
     conn.close()
+
+
+# ---------------------------------------------------------------- 17/12: redesign e tema por pessoa
+def test_temas_tem_contraste_em_qualquer_cor():
+    from servidor import temas
+    assert temas.PRESETS["vermelho"][1] == "#C1121F"     # 17/12 (usuário): vermelho escuro, não rosa
+    assert temas.PADRAO == "nexo" and temas.PRESETS["nexo"][1] == "#168FA0"     # portfólio: ciano Nexo Ops
+    for cor in list(temas.PRESETS) + ["#000000", "#FFFFFF", "#1E3A8A", "#FFFF00", "#808080"]:
+        esc = temas.tokens(cor, "escuro")
+        assert temas.contraste(esc["--destaque"], esc["--asfalto"]) >= 3, cor          # cor cheia (gráfico, botão)
+        assert temas.contraste(esc["--destaque-texto"], esc["--asfalto"]) >= 4.5, cor  # texto em destaque
+        assert temas.contraste(esc["--fraco"], esc["--asfalto"]) >= 4.5, cor
+        assert temas.contraste(esc["--sobre-destaque"], esc["--destaque"]) >= 4.5, cor
+        cla = temas.tokens(cor, "claro")
+        assert temas.contraste(cla["--destaque"], "#FFFFFF") >= 4.5, cor
+    assert temas.normalizar("azul") == "azul" and temas.normalizar("#a1b2c3") == "#A1B2C3"
+    for ruim in ("roxo", "#12345", "red", "#GGGGGG", "url(x)", "</style>"):
+        assert temas.normalizar(ruim) is None
+
+
+def test_tema_de_cada_pessoa_fica_no_banco(cliente, app):
+    from servidor import banco, contas
+    entrar(cliente)
+    assert 'data-destaque="nexo"' in get(cliente, "/").get_data(as_text=True)              # padrão: nunca escolheu
+    css = get(cliente, "/tema.css")
+    assert css.status_code == 200 and css.headers["Content-Type"].startswith("text/css") and "#0B7383" in css.get_data(as_text=True)
+    r = post(cliente, "/aparencia", {"tema": "azul", "efeitos": "1"})
+    assert r.status_code == 302
+    assert 'data-destaque="azul"' in get(cliente, "/").get_data(as_text=True)
+    assert "#22D3EE" in get(cliente, "/tema.css").get_data(as_text=True)
+    # prévia não grava
+    assert "#34D399" in get(cliente, "/tema.css?previa=verde").get_data(as_text=True)
+    assert "#22D3EE" in get(cliente, "/tema.css").get_data(as_text=True)
+    # cor personalizada e efeitos desligados
+    post(cliente, "/aparencia", {"tema": "personalizado", "cor": "#1e3a8a"})
+    pagina = get(cliente, "/").get_data(as_text=True)
+    assert 'data-destaque="#1E3A8A"' in pagina and 'data-efeitos="0"' in pagina
+    # valor inválido é recusado e não muda nada
+    r = post(cliente, "/aparencia", {"tema": "personalizado", "cor": "</style><script>"})
+    assert r.status_code == 200 and "cor válida" in r.get_data(as_text=True)
+    assert 'data-destaque="#1E3A8A"' in get(cliente, "/").get_data(as_text=True)
+    # outra pessoa continua no padrão
+    c = _conn(app)
+    perfil = c.execute("SELECT id FROM perfis WHERE nome = 'Logística'").fetchone()[0]
+    contas.criar_usuario(c, "outra", "Outra Pessoa", perfil, "girafa laranja pulando 78", "teste", trocar_senha=False)
+    outra = app.test_client()
+    entrar(outra, "outra", "girafa laranja pulando 78")
+    assert 'data-destaque="nexo"' in get(outra, "/").get_data(as_text=True)
+    # voltar ao padrão
+    post(cliente, "/aparencia", {"acao": "padrao"})
+    uid = c.execute("SELECT id FROM usuarios WHERE login = 'chefe'").fetchone()[0]
+    assert banco.preferencias(c, uid)["destaque"] == "nexo"
+    # os painéis recebem o tema junto com a sessão
+    token = _token(cliente)
+    dados = cliente.post("/interno/sessao", base_url=f"https://{HOST}", json={"token": token, "app": "faturamento", "pagina": "Vendas"}).get_json()
+    assert dados["tema"] == {"destaque": "nexo", "efeitos": True}
+    # 17/12 (tema global e menu do topo): cores prontas dos dois modos e os módulos já organizados
+    assert dados["cores"]["escuro"]["--destaque"] and dados["cores"]["claro"]["--destaque"]
+    assert [m["grupo"] for m in dados["modulos"]][0] == "Hoje" and all(m["icone"] for m in dados["modulos"])
+
+
+def test_barra_do_topo_e_menu_lateral(cliente, app):
+    from servidor import contas
+    entrar(cliente)
+    pagina = get(cliente, "/").get_data(as_text=True)
+    # 17/12 (usuário): menu de volta ao topo, sem lateral; módulos que abrem ao clicar (um por vez, sem script)
+    assert 'class="lateral"' not in pagina and 'class="topo-app"' in pagina
+    assert 'name="modulos"' in pagina and "<span>Vendas e análises</span>" in pagina
+    assert 'href="/aparencia"' in pagina and 'href="/sair"' in pagina
+    # dentro de um módulo: a 2ª linha mostra as páginas dele, com a atual marcada
+    admin = get(cliente, "/admin/usuarios").get_data(as_text=True)
+    assert 'class="subnav"' in admin and 'class="atual" href="/admin/usuarios" aria-current="page"' in admin
+    assert 'action="/faturamento/Consultar_Pedido"' in pagina and 'name="numero"' in pagina     # busca pela Consulta
+    assert "script-src 'self'" in get(cliente, "/").headers["Content-Security-Policy"]          # esfera (tema.js)
+    assert "script-src" not in get(cliente, "/admin/usuarios").headers["Content-Security-Policy"]
+    # quem não pode abrir a Consulta não vê a busca
+    c = _conn(app)
+    perfil = c.execute("SELECT id FROM perfis WHERE nome = 'Consulta'").fetchone()[0]
+    contas.criar_usuario(c, "leitor", "Leitor", perfil, "girafa laranja pulando 79", "teste", trocar_senha=False)
+    outro = app.test_client()
+    entrar(outro, "leitor", "girafa laranja pulando 79")
+    assert "Consultar_Pedido" not in get(outro, "/").get_data(as_text=True)

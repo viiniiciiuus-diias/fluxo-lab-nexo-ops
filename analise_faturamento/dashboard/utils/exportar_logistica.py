@@ -153,10 +153,11 @@ def conectar_frete(caminho=None):
 FORMATOS = {"Na fila desde": "datahora", "Início da separação": "datahora", "Separado e conferido": "datahora",
             "Liberado para faturamento": "datahora", "Data da NF": "data", "Quando": "datahora",
             "Registrado em": "datahora", "Desfeito em": "datahora", "Data": "data", "Saída": "datahora",
-            "Retorno": "datahora", "Gerado em": "datahora", "Cancelado em": "datahora", "Não entregue em": "datahora"}
+            "Retorno": "datahora", "Gerado em": "datahora", "Cancelado em": "datahora", "Não entregue em": "datahora",
+            "Liberado em": "datahora", "Ciente em": "datahora"}
 
 
-def planilha(abas, titulo):
+def planilha(abas, titulo, formatos=None):
     """Bytes de um .xlsx: uma aba "Sobre" e uma aba por tabela ({nome: DataFrame}), cabeçalho fixo e filtro."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
@@ -170,6 +171,7 @@ def planilha(abas, titulo):
     ws["A3"] = "Cópia de consulta: o que vale é o sistema. Nada aqui volta para o sistema."
     linha = 5
     usados = {"sobre"}
+    fmts = {**FORMATOS, **(formatos or {})}   # 14/12: formatos extras (cópia de pedidos e notas)
     for nome, df in abas.items():
         ws.cell(row=linha, column=1, value=f"{nome}: {len(df)} linha(s)")
         linha += 1
@@ -177,8 +179,8 @@ def planilha(abas, titulo):
         if df.empty:
             aba["A1"] = "Sem dados."
             continue
-        _escrever_tabela(aba, Tabela(nome, df.reset_index(drop=True), fmt={c: FORMATOS[c] for c in df.columns
-                                                                          if c in FORMATOS}))
+        _escrever_tabela(aba, Tabela(nome, df.reset_index(drop=True), fmt={c: fmts[c] for c in df.columns
+                                                                          if c in fmts}))
     ws.column_dimensions["A"].width = 90
     buf = io.BytesIO()
     wb.save(buf)
@@ -194,8 +196,10 @@ def planilha_separacao(conn, hoje=None):
 def planilha_completa(conn, conn_frete=None, hoje=None):
     pedidos, anot, caixas = separacao(conn, hoje)
     rom, notas = romaneios(conn_frete, conn)
-    return planilha({"Separação - pedidos": pedidos, "Separação - anotações": anot, "Separação - caixas": caixas,
-                     "Romaneios": rom, "Romaneios - notas": notas}, "Separação de pedidos e romaneios")
+    from . import liberacoes            # 11/12: aba Liberações (liberação de pedidos pelo portal, com as canceladas)
+    return planilha({"Liberações": liberacoes.para_excel(conn), "Separação - pedidos": pedidos,
+                     "Separação - anotações": anot, "Separação - caixas": caixas,
+                     "Romaneios": rom, "Romaneios - notas": notas}, "Liberações, separação de pedidos e romaneios")
 
 
 def copia_diaria(conn, agora=None, pasta=None, db_frete=None):

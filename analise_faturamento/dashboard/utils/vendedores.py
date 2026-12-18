@@ -118,11 +118,32 @@ def por_mes(df):
     return d.pivot_table(index="mes", columns="vendedor", values="valor", aggfunc="sum", fill_value=0.0).sort_index()
 
 
+def abc_vendedores(res):
+    """10/12 (usuário): curva ABC dos vendedores. Devolve (res com a coluna "ABC" depois de "Vendedor", resumo por
+    classe). "(sem vendedor)" fica de fora da curva (coluna vazia)."""
+    from . import curva_abc as ABC
+    com = res[res["Vendedor"] != SEM_VENDEDOR]
+    c = ABC.classificar(com, "Faturamento")
+    mapa = dict(zip(c["Vendedor"], c["classe"]))
+    out = res.copy()
+    out.insert(1, "ABC", out["Vendedor"].map(mapa).fillna(""))
+    return out, ABC.resumo(c, "Faturamento")
+
+
+def _com_abc(r, valor="Faturamento"):
+    """Coluna "ABC" (primeira) numa lista de clientes já ordenada do maior para o menor (a curva ordena do mesmo
+    jeito, com ordenação estável, então as linhas batem)."""
+    from . import curva_abc as ABC
+    r = r.reset_index(drop=True).copy()
+    r.insert(0, "ABC", ABC.classificar(r, valor)["classe"].values if not r.empty else pd.Series(dtype=object))
+    return r
+
+
 def clientes_do_vendedor(df, vendedor):
-    """Clientes de um vendedor: faturamento, notas, última compra, cidade/UF."""
+    """Clientes de um vendedor: classe ABC na carteira dele, faturamento, notas, última compra, cidade/UF."""
     d = df[df["vendedor"] == vendedor]
     if d.empty:
-        return pd.DataFrame(columns=["Cliente", "Faturamento", "Notas", "Última compra", "Cidade"])
+        return pd.DataFrame(columns=["ABC", "Cliente", "Faturamento", "Notas", "Última compra", "Cidade"])
     g = d.groupby("documento_destinatario")
     r = pd.DataFrame({
         "Cliente": g["destinatario"].agg(_mais_frequente).values,
@@ -131,7 +152,7 @@ def clientes_do_vendedor(df, vendedor):
         "Última compra": g["data"].max().values,
         "Cidade": (g["cidade_dest"].agg(_mais_frequente) + "/" + g["uf_dest"].agg(_mais_frequente)).values,
     })
-    return r.sort_values("Faturamento", ascending=False).reset_index(drop=True)
+    return _com_abc(r.sort_values("Faturamento", ascending=False).reset_index(drop=True))
 
 
 def comparar(atual, anterior):
@@ -232,6 +253,7 @@ def montar_relatorio(conn, notas, itens, inicio, fim):
     res = resumo(df)
     var = comparar(df, anterior)
     res["Variação %"] = res["Vendedor"].map(var)
+    res, res_abc = abc_vendedores(res)          # 10/12: curva ABC dos vendedores
     com = res[res["Vendedor"] != SEM_VENDEDOR]
     pedido_pct, historico_pct, sem_pct = cobertura(df)
     total = float(df["valor"].sum())
@@ -248,6 +270,9 @@ def montar_relatorio(conn, notas, itens, inicio, fim):
         r.destaques.append(f"{v['Vendedor']}: {rel.moeda(v['Faturamento'])} ({pct}% do total, {int(v['Notas'])} notas, "
                            f"{int(v['Clientes'])} clientes).")
     parada = carteira_parada(conn, notas, itens, fim)
+    from . import curva_abc as ABC
+    if not com.empty:
+        r.destaques.append(ABC.destaque(res_abc, "vendedores"))
     # análise e sugestões
     a = r.analises
     if not com.empty and com.iloc[0]["% do total"] >= 30:
@@ -292,7 +317,7 @@ def montar_relatorio(conn, notas, itens, inicio, fim):
         mensal.index = pd.to_datetime(mensal.index).strftime("%m/%Y")
         mensal = mensal.reset_index().rename(columns={"mes": "Mês"})
     clientes = pd.concat([clientes_do_vendedor(df, v).assign(Vendedor=v) for v in res["Vendedor"]], ignore_index=True)
-    clientes = clientes[["Vendedor", "Cliente", "Faturamento", "Notas", "Última compra", "Cidade"]]
+    clientes = clientes[["Vendedor", "ABC", "Cliente", "Faturamento", "Notas", "Última compra", "Cidade"]]
     detalhe = df.rename(columns={"numero": "NF", "data": "Data", "destinatario": "Cliente", "uf_dest": "UF",
                                  "cidade_dest": "Cidade", "valor": "Valor cobrado", "pedido": "Pedido",
                                  "vendedor": "Vendedor", "origem_vendedor": "Origem do vendedor"})[
@@ -301,6 +326,8 @@ def montar_relatorio(conn, notas, itens, inicio, fim):
            "Última venda": "data", "Pelo pedido (%)": "pct", "Variação %": "pct"}
     r.tabelas = [
         rel.Tabela("Por vendedor", res, fmt, grafico=("barra", "Vendedor", "Faturamento"), pdf_linhas=None),
+        rel.Tabela("Curva ABC de vendedores", ABC.tabela_relatorio(res_abc, "vendedores"),
+                   ABC.formato_relatorio("vendedores"), pdf_linhas=None, pdf_grafico=False),
         rel.Tabela("Por vendedor e mês", mensal, {c: "moeda" for c in mensal.columns if c != "Mês"},
                    pdf_linhas=None, pdf_grafico=False) if not mensal.empty else None,
         rel.Tabela("Clientes por vendedor", clientes, {"Faturamento": "moeda", "Notas": "int", "Última compra": "data"},
@@ -332,8 +359,8 @@ def formatar_cnpj(doc):
 def analise_clientes(df, vendedor):
     """Clientes de um vendedor com o documento (para achar as notas): Cliente, CNPJ, Cidade, Faturamento, % do vendedor,
     Notas, Ticket médio, Primeira compra, Última compra, documento (sem formatar)."""
-    colunas = ["Cliente", "CNPJ", "Cidade", "Faturamento", "% do vendedor", "Notas", "Ticket médio", "Primeira compra",
-               "Última compra", "documento"]
+    colunas = ["ABC", "Cliente", "CNPJ", "Cidade", "Faturamento", "% do vendedor", "Notas", "Ticket médio",
+               "Primeira compra", "Última compra", "documento"]
     d = df[df["vendedor"] == vendedor]
     if d.empty:
         return pd.DataFrame(columns=colunas)
@@ -351,7 +378,8 @@ def analise_clientes(df, vendedor):
     r["CNPJ"] = r["documento"].map(formatar_cnpj)
     r["% do vendedor"] = r["Faturamento"] / total * 100
     r["Ticket médio"] = r["Faturamento"] / r["Notas"].clip(lower=1)
-    return r[colunas].sort_values("Faturamento", ascending=False).reset_index(drop=True)
+    r = _com_abc(r.sort_values("Faturamento", ascending=False).reset_index(drop=True))   # 10/12: ABC na carteira
+    return r[colunas]
 
 
 def notas_do_vendedor(df, vendedor):
@@ -414,9 +442,14 @@ def relatorio_do_vendedor(df, vendedor, inicio, fim):
     detalhe = detalhe[["NF", "Data", "Pedido", "Cliente", "CNPJ", "Cidade", "UF", "Valor cobrado", "Origem do vendedor"]]
     fmt_cli = {"Faturamento": "moeda", "% do vendedor": "pct", "Notas": "int", "Ticket médio": "moeda",
                "Primeira compra": "data", "Última compra": "data"}
+    from . import curva_abc as ABC
+    res_abc = ABC.resumo(ABC.classificar(cli, "Faturamento"), "Faturamento")
+    r.destaques.append(ABC.destaque(res_abc, "clientes"))
     r.tabelas = [
         rel.Tabela("Clientes", cli.drop(columns="documento"), fmt_cli, grafico=("barra", "Cliente", "Faturamento"),
                    pdf_linhas=None),
+        rel.Tabela("Curva ABC da carteira", ABC.tabela_relatorio(res_abc, "clientes"), ABC.formato_relatorio("clientes"),
+                   grafico=("rosca", "Classe", "Faturamento"), pdf_linhas=None),
         rel.Tabela("Por estado", por_uf, {"Clientes": "int", "Faturamento": "moeda", "% do vendedor": "pct"},
                    pdf_linhas=None, pdf_grafico=False),
         rel.Tabela("Notas", detalhe, {"Data": "data", "Valor cobrado": "moeda"}, pdf_linhas=None, detalhe=True),

@@ -20,7 +20,8 @@ from utils.portal import exigir_acesso  # noqa: E402
 exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
 
 st.set_page_config(page_title="Cotações", page_icon="🚚", layout="wide")
-st.title("Cotações")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Cotações", "Nova cotação, cotações em aberto e indicadores das transportadoras")
 
 ABAS = {"nova": "Nova cotação", "aberto": "Em aberto", "indicadores": "Indicadores"}
 # 03/12 (usuário): só as partes liberadas no perfil (sub-liberação; sem nenhuma marcada, todas)

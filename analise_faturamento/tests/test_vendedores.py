@@ -65,7 +65,8 @@ def test_analise_de_um_vendedor_excel_e_pdf():
     assert (a["Notas"], a["Faturamento"], a["Ticket médio"], a["CNPJ"]) == (2, 1500.0, 750.0, "11.222.333/0001-44")
     assert round(cli["% do vendedor"].sum()) == 100 and cli.iloc[2]["CNPJ"] == "123.456.789-01"
     r = V.relatorio_do_vendedor(df, "MARIA TESTE", pd.Timestamp("2026-11-01"), pd.Timestamp("2026-12-10"))
-    assert not r.vazio and [t.nome for t in r.tabelas] == ["Clientes", "Por estado", "Notas"]
+    assert not r.vazio and [t.nome for t in r.tabelas] == ["Clientes", "Curva ABC da carteira", "Por estado", "Notas"]
+    assert list(cli["ABC"]) == ["A", "A", "B"]       # 10/12: 1500+300+200: A começa em 0, B em 75%, C em 90% da carteira
     assert any("histórico do cliente" in x for x in r.analises)           # a 9103 veio pelo histórico
     assert any("sem comprar" in x and "CLIENTE B" in x and "CLIENTE C" not in x for x in r.analises)  # última compra 05/11, fim 10/12 (35 dias)
     assert rel.gerar_excel([r], "teste", "nov/26")[:2] == b"PK"
@@ -129,3 +130,11 @@ def test_desempenho_sem_vendas_e_em_queda():
     assert float(sem["Período anterior"].iloc[0]) == 500.0
     assert list(queda["Vendedor"]) == ["ANA"] and round(float(queda["Variação"].iloc[0]), 1) == -10.0
     assert Vd.desempenho(historico, atual, anterior, ts("2026-11-30"), queda_min=30)[1].empty
+
+
+def test_condicao_com_letra_no_codigo():
+    """16/12 (pedido real com "N08 - 45+60+..."): código com letra também é lido."""
+    texto = ("Pedido N° 400001   Data: 20/11/2026\nCliente : 000123 - CLIENTE TESTE\nCNPJ : 11.222.333/0001-44\n"
+             "Forma de Pagamento : N08 - 45+60+75+90\nValor Total + IPI 1.000,00")
+    c = L.ler_cabecalho(texto)
+    assert (c["condicao_codigo"], c["condicao_descricao"]) == ("N08", "45+60+75+90")

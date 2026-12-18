@@ -34,6 +34,7 @@ from utils.data_loader import carregar_dados
 from utils.db import get_connection
 from utils.filters import aplicar_filtros
 from utils.operation_pages import preparar_documentos
+from utils.visual import destacar_maior  # 08/12 (Traço Nexo Ops): cinza + a maior em vermelho
 from utils.ui import (
     aplicar_tema,
     formatar_eixo_datas,
@@ -63,10 +64,10 @@ st.set_page_config(
 
 inject_card_css()
 
-# Pendências da Saúde dos dados: no topo (só se houver) e no menu lateral (10/11)
+# Pendências da Saúde dos dados (10/11). 17/12: com o menu no topo, a faixa de avisos logo abaixo dele já mostra
+# (antes: uma caixa grande aqui e outra no menu lateral; as duas juntas repetiam o mesmo aviso)
 from utils.pendencias import aviso as aviso_pendencias  # noqa: E402
 
-aviso_pendencias("topo")
 aviso_pendencias("lateral")
 
 
@@ -162,6 +163,29 @@ notas["data"] = pd.to_datetime(
 
 notas["mes"] = notas["data"].dt.strftime("%Y-%m")
 
+
+# =========================================================
+# HEADER PRINCIPAL (14/12: antes da barra de filtros, que saiu do menu lateral)
+# =========================================================
+
+st.html(
+    """
+<div class="dashboard-hero">
+
+    <div class="dashboard-title">
+        Visão geral
+    </div>
+
+    <div class="dashboard-subtitle">
+        Faturamento, receita, produtos, clientes e distribuição
+        geográfica das vendas.
+    </div>
+
+    <div class="dashboard-rule"></div>
+
+</div>
+""",
+)
 
 # =========================================================
 # FILTROS
@@ -312,29 +336,6 @@ except FileNotFoundError:
 
 impostos_total = composicao["impostos"] or 0.0
 
-
-# =========================================================
-# HEADER PRINCIPAL
-# =========================================================
-
-st.html(
-    """
-<div class="dashboard-hero">
-
-    <div class="dashboard-title">
-        Visão geral
-    </div>
-
-    <div class="dashboard-subtitle">
-        Faturamento, receita, produtos, clientes e distribuição
-        geográfica das vendas.
-    </div>
-
-    <div class="dashboard-rule"></div>
-
-</div>
-""",
-)
 
 # =========================================================
 # KPIs — BLOCO PRINCIPAL
@@ -550,7 +551,7 @@ if not fat_data.empty:
                 size=6,
                 color="#0B7383",
                 line=dict(
-                    color="#0B1626",
+                    color="#0d0d10",
                     width=2,
                 ),
             ),
@@ -653,9 +654,9 @@ with col_graf1:
             orientation="h",
         )
 
+        destacar_maior(fig_prod)   # 08/12: cinza, só a maior em vermelho
         fig_prod.update_traces(
             marker=dict(
-                color="#0B7383",
                 line=dict(width=0),
             ),
             hovertemplate=(
@@ -731,9 +732,9 @@ with col_graf2:
             orientation="h",
         )
 
+        destacar_maior(fig_cli)   # 08/12: cinza, só a maior em vermelho
         fig_cli.update_traces(
             marker=dict(
-                color="#0B7383",
                 line=dict(width=0),
             ),
             hovertemplate=(
@@ -830,9 +831,9 @@ if (
         orientation="h",
     )
 
+    destacar_maior(fig_uf)   # 08/12: cinza, só a maior em vermelho
     fig_uf.update_traces(
         marker=dict(
-            color="#0B7383",
             line=dict(width=0),
         ),
         hovertemplate=(

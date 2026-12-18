@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titulo %}Sair{% endblock %}
+{% block classe %}centro{% endblock %}
+{% block corpo %}
+{# 14/12: confirmação antes de encerrar a sessão (o link Sair fica perto dos itens do menu nos painéis) #}
+<section class="cartao confirma-sair" aria-labelledby="sair-t">
+  <h1 id="sair-t">Sair do portal?</h1>
+  <p class="sub">A sessão de <b>{{ sessao.nome }}</b> será encerrada neste navegador. O que já foi gravado continua salvo.</p>
+  <form method="post" action="/sair">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="acoes">
+      <a class="botao-secundario" href="{{ voltar }}">Continuar no portal</a>
+      <button type="submit" autofocus>Sair</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

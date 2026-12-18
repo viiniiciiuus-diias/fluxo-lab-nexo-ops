@@ -4,7 +4,7 @@ import textwrap
 import pandas as pd
 import streamlit as st
 
-from .visual import FUNDO, PRIMARIA
+from .visual import FUNDO, VERMELHO
 
 
 # =========================================================
@@ -13,12 +13,12 @@ from .visual import FUNDO, PRIMARIA
 
 _COLORS = {
     # Visual Nexo Ops (23/11/2026): mesmos tons do Portal Nexo Ops e de utils/visual.py.
-    "bg": "#0B1626",
-    "surface": "#12223A",
-    "surface_2": "#1a1f29",
-    "surface_3": "#1f2531",
-    "border": "#24395A",
-    "border_hover": "#34496B",
+    "bg": "#0d0d10",          # 08/12 (Traço Nexo Ops): preto neutro
+    "surface": "#16161b",
+    "surface_2": "#1d1d23",
+    "surface_3": "#222229",
+    "border": "#2a2a31",
+    "border_hover": "#3a3a44",
     "text": "#F4F7FA",
     "muted": "#9FB0C6",
     "muted_2": "#6b7483",
@@ -40,22 +40,21 @@ _GLOBAL_CSS = """
 :root {
     color-scheme: dark; /* barras de rolagem, calendário e listas do navegador também em escuro */
 
-    --af-bg: #0B1626;
-    --af-surface: #12223A;
-    --af-surface-2: #1a1f29;
-    --af-border: #24395A;
-    --af-border-hover: #34496B;
+    --af-bg: #0d0d10;
+    --af-surface: #16161b;
+    --af-surface-2: #1d1d23;
+    --af-border: #2a2a31;
+    --af-border-hover: #3a3a44;
     --af-text: #F4F7FA;
     --af-muted: #9FB0C6;
     --af-accent: #0B7383;
     --af-accent-claro: #20C5D8;
     --af-forte: #fff;           /* 25/11: números e títulos grandes (no claro, quase preto: visual.py) */
     --af-apoio: #b4bbc6;        /* texto de apoio dos cards e do menu */
-    --af-cabecalho: rgba(11,22,38,0.82);
-    --af-display: "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --af-cabecalho: rgba(13,13,16,0.82);
+    --af-display: "Bahnschrift SemiCondensed", Bahnschrift, "Segoe UI", sans-serif;
 }
 
-html, body, .stApp, [data-testid="stAppViewContainer"] { background: var(--af-bg); }
 .stApp { color: var(--af-text); }
 
 .block-container { max-width: 1500px; padding-top: 2.2rem; padding-bottom: 5rem; }
@@ -116,53 +115,17 @@ hr { border-color: var(--af-border); }
 
 [data-testid="stHorizontalBlock"] { gap: 1.25rem; }
 
-/* ---- card de indicador (KPI) */
-.kpi-card {
-    position: relative;
-    min-height: 128px;
-    padding: 18px 20px 16px;
-    border-radius: 3px;
-    background: var(--af-surface);
-    border: 1px solid var(--af-border);
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 14px;
-    container-type: inline-size;   /* 24/11: o valor mede-se pela largura do card, não da tela */
-    overflow: hidden;
-}
-.kpi-card::before { /* traço azul-marinho e ciano inclinado, como a faixa do logo */
-    content: ""; position: absolute; left: 18px; top: -1px; width: 36px; height: 3px;
-    background: var(--af-accent); border-radius: 2px;
-}
-.kpi-title { color: var(--af-muted); font-size: 13.5px; line-height: 1.3; font-weight: 500; }
-.kpi-title::first-letter { text-transform: uppercase; } /* alguns títulos estão em minúsculas no código */
-.kpi-card[title] { cursor: help; }
-.kpi-ajuda { opacity: .55; font-size: 11px; margin-left: 2px; }
-/* 24/11 (usuário: valor saindo do card com 5 cards na linha): valor em cima, texto de apoio embaixo, à esquerda */
-.kpi-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-.kpi-value {
-    color: var(--af-forte);
-    font-family: var(--af-display);
-    font-size: clamp(24px, 20cqi, 38px);     /* número curto ("120", "1 / 1"): grande */
-    line-height: 1.05;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    max-width: 100%;
-}
-.kpi-value.longo { font-size: clamp(17px, 12.5cqi, 34px); }   /* "R$ 1.897.617,48" cabe no card mais estreito */
-.kpi-detail { color: var(--af-apoio); font-size: 12.5px; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
+/* ---- card de indicador (KPI): 14/12 o padrão de card passou para o design system (utils/visual.py), igual nos
+   dois painéis. A "faixa" de 08/12 (cards colados numa barra só) saiu: o Faturar e os fretes usavam cards
+   separados e os dois jeitos conviviam; agora todo card é separado, com o mesmo acabamento. */
 
 /* ---- tabelas, alertas, legendas */
-[data-testid="stDataFrame"] { margin-top: 8px; border: 1px solid var(--af-border); border-radius: 3px; overflow: hidden; }
-div[data-testid="stAlert"] { border-radius: 3px; }
+[data-testid="stDataFrame"] { margin-top: 8px; }
 .stCaption, [data-testid="stCaptionContainer"] { color: var(--af-muted) !important; font-size: 13px !important; }
 
 @media (max-width: 900px) {
     .block-container { padding-left: 1rem; padding-right: 1rem; }
     .dashboard-title { font-size: 36px; }
-    .kpi-card { min-height: 116px; }
 }
 
 </style>
@@ -201,7 +164,7 @@ def granularidade_periodo(inicio, fim):
     return "dia" if (inicio.year, inicio.month) == (fim.year, fim.month) else "mes"
 
 
-def estilizar_linha_suave(fig, cor=PRIMARIA):
+def estilizar_linha_suave(fig, cor=VERMELHO):
     """Mesmo estilo do gráfico principal: linha, marcadores e área suave (azul-marinho e ciano Nexo Ops)."""
     fig.update_traces(
         mode="lines+markers",
@@ -294,11 +257,36 @@ def aplicar_tema(fig, height=None):
 # KPI CARD
 # =========================================================
 
+# 14/12 (design system): a luz do card diz onde olhar. Sem `estado=` no código, o título decide (só apresentação:
+# nenhum número muda). "destaque" = o indicador principal da página; "atencao" = pendência com valor maior que zero.
+_TITULOS_DESTAQUE = ("faturamento", "faturamento (valor cobrado)", "faturamento do dia")   # um por página
+_TITULOS_PENDENCIA = ("pendências", "boletos pendentes", "valor pendente", "notas pendentes", "urgentes",
+                      "vendas sem transportadora", "sem tratamento no sistema", "valor das nfs sem tratamento",
+                      "total vencido", "erros da importação", "canceladas hoje", "pedidos parados")
+
+
+def _tem_valor(valor):
+    """Zero ("0", "R$ 0,00", "0 / 3") ou sem número = não tem; qualquer outro número = tem."""
+    import re
+    numeros = re.findall(r"\d+(?:[.,]\d+)*", str(valor))
+    return bool(numeros) and bool(numeros[0].strip("0.,"))
+
+
+def estado_do_card(titulo, valor):
+    t = str(titulo).strip().lower()
+    if t in _TITULOS_DESTAQUE:
+        return "destaque"
+    if t in _TITULOS_PENDENCIA:
+        return "atencao" if _tem_valor(valor) else "apagado"
+    return ""
+
+
 def metric_card(
     title,
     value,
     detail="",
     ajuda=None,
+    estado=None,
 ):
     """
     Renderiza um KPI visual em HTML.
@@ -311,7 +299,10 @@ def metric_card(
     from .ajuda_cards import explicar
     ajuda = ajuda or explicar(title)
     dica = f' title="{html.escape(ajuda, quote=True)}"' if ajuda else ""
-    marca = ' <span class="kpi-ajuda">ⓘ</span>' if ajuda else ""
+    marca = '&nbsp;<span class="kpi-ajuda">ⓘ</span>' if ajuda else ""   # 14/12: o ⓘ não desce sozinho para a 2ª linha
+
+    estado = estado_do_card(title, value) if estado is None else estado
+    classe = f" {estado}" if estado in ("destaque", "atencao", "alerta", "ok", "apagado") else ""
 
     title = html.escape(
         str(title)
@@ -328,9 +319,9 @@ def metric_card(
     st.html(
         textwrap.dedent(
             f"""
-        <div class="kpi-card"{dica}>
+        <div class="kpi-card{classe}"{dica}>
 
-            <div class="kpi-title">
+            <div class="kpi-title{' duas-linhas' if len(title) > 24 else ''}">
                 {title}{marca}
             </div>
 
@@ -361,10 +352,35 @@ def page_header(
     title,
     subtitle=None,
     kicker=None,
+    compacto=True,
+    direita=None,
 ):
     """
     Renderiza um cabeçalho visual consistente.
+
+    compacto=True (14/12, piloto da revisão de UX na página Faturar): título e descrição numa linha só, sem o
+    rótulo de cima nem o traço (devolve ~250 px de altura ao trabalho); o aviso de pedidos liberados aparece em
+    linha logo abaixo, em vez da caixa flutuante que cobria a tabela.
     """
+
+    if compacto:
+        # direita: função que desenha a ação principal da página (ex.: um botão) na mesma linha do título
+        topo = f"""
+            <div class="cr-topo">
+                <h1 class="cr-topo-titulo">{html.escape(str(title))}</h1>
+                {f'<span class="cr-topo-sub">{html.escape(str(subtitle))}</span>' if subtitle else ''}
+            </div>
+            """
+        if direita:
+            c1, c2 = st.columns([5, 1.25], vertical_alignment="center")
+            with c1:
+                st.html(topo)
+            with c2:
+                direita()
+        else:
+            st.html(topo)
+        _avisos_do_cabecalho(liberacoes_em_linha=True)
+        return
 
     parts = []
 
@@ -410,6 +426,10 @@ def page_header(
         """
     )
 
+    _avisos_do_cabecalho()
+
+
+def _avisos_do_cabecalho(liberacoes_em_linha=False):
     # Aviso de pendências da Saúde dos dados no menu lateral de todas as páginas
     # (pedido do usuário, 10/11). Import aqui dentro para não criar ciclo.
     from .pendencias import aviso, aviso_pedidos_parados
@@ -418,3 +438,102 @@ def page_header(
     aviso_pedidos_parados()   # 23/11: pedido liberado parado sem NF
     from .avisos_frete import lateral as aviso_canhoto_e_agenda
     aviso_canhoto_e_agenda()  # 25/11 (item 10): canhoto do nosso carro atrasado e NF sem agendamento
+    from .tela_liberacoes import alerta as aviso_liberacoes
+    aviso_liberacoes(em_linha=liberacoes_em_linha)   # 11/12: pedido liberado pelo portal (caixa para a logística; atrasados para o faturamento)
+    from .aviso_faturar import alerta as aviso_faturar
+    aviso_faturar()   # 14/12: pedido liberado para faturar (caixa + notificação do Windows); no Faturar só a notificação
+
+
+# =========================================================
+# CARDS DE ESTADO CLICÁVEIS (14/12, piloto da revisão de UX)
+# =========================================================
+# Faixa de cards que também é o seletor da lista (substitui o 2º nível de abas). Por baixo é um
+# st.segmented_control: um clique troca a lista, a escolha fica guardada pela chave e sobrevive à atualização
+# automática. Regra de luz: só o card com algo a fazer acende (âmbar); zero fica apagado; concluído em verde.
+
+def _css_estados(chave, estados):
+    claro = False
+    try:
+        from .visual import tema_ativo
+        claro = tema_ativo() == "claro"
+    except Exception:
+        pass
+    ambar = "#B54708" if claro else "#F5A524"
+    verde = "#067647" if claro else "#46C48A"
+    base = f".st-key-{chave}"
+    regras = [f"""
+{base} [data-testid="stButtonGroup"] {{ display: grid; grid-template-columns: repeat({len(estados)}, minmax(0, 1fr));
+    gap: 10px; width: 100%; }}
+{base} [data-testid="stButtonGroup"] > div {{ display: contents; }}
+{base} button {{ all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: block; text-align: left;
+    padding: 14px 16px 13px; border-radius: var(--ds-raio); border: 1px solid var(--ds-borda);
+    border-top-color: var(--ds-borda-forte); box-shadow: var(--ds-sombra);
+    background: linear-gradient(180deg, var(--ds-camada-2), var(--ds-camada-1));
+    transition: border-color .18s ease, box-shadow .18s ease; min-height: 104px; }}
+{base} button > div, {base} button [data-testid="stMarkdownContainer"] {{ display: block !important; width: 100%;
+    text-align: left; justify-content: flex-start !important; align-items: flex-start !important; }}
+{base} button {{ display: flex !important; flex-direction: column; justify-content: flex-start !important;
+    align-items: stretch !important; }}
+{base} button > div {{ margin: 0 !important; }}
+{base} button span {{ display: block !important; }}
+{base} button:hover {{ border-color: var(--ds-borda-forte); }}
+{base} button:focus-visible {{ outline: 2px solid {ambar}; outline-offset: 2px; }}
+{base} button p {{ margin: 0; color: var(--ds-apoio); font-size: 13px; line-height: 1.35; text-align: left; }}
+{base} button strong {{ display: block; margin: 8px 0 6px; color: var(--af-forte); font-family: var(--ds-display);
+    font-size: 30px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }}
+{base} button em {{ font-style: normal; font-size: 12.5px; color: var(--ds-fraco); }}
+{base} button:focus:not(:focus-visible), {base} button:active {{ border-color: var(--ds-borda) !important;
+    box-shadow: none; outline: none; }}
+{base} button[aria-checked="true"], {base} button[aria-checked="true"]:focus {{
+    border-color: color-mix(in srgb, var(--af-forte) 34%, transparent) !important;
+    background: linear-gradient(180deg, var(--ds-camada-3), var(--ds-camada-2)); }}
+{base} button[aria-checked="true"]::after {{ content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px;
+    background: var(--ds-vermelho); transform: skewX(-20deg); box-shadow: 0 0 12px var(--ds-vermelho-luz); }}
+@media (prefers-reduced-motion: reduce) {{ {base} button {{ transition: none; }} }}
+@media (max-width: 900px) {{ {base} [data-testid="stButtonGroup"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+"""]
+    for i, e in enumerate(estados, start=1):
+        b = f'{base} [data-testid="stButtonGroup"] button:nth-of-type({i})'
+        if e.get("estado") == "atencao" and e.get("valor"):
+            regras.append(f"""
+{b}, {b}:focus {{ border-color: color-mix(in srgb, {ambar} 60%, transparent) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, {ambar} 22%, transparent), 0 0 22px -8px color-mix(in srgb, {ambar} 60%, transparent);
+    background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, {ambar} 13%, transparent), transparent 60%),
+                linear-gradient(180deg, var(--ds-camada-2), var(--ds-camada-1)); }}
+{b} strong {{ color: {ambar}; }}""")
+        elif e.get("estado") == "ok" and e.get("valor"):
+            regras.append(f"{b} strong {{ color: {verde}; }}")
+        elif not e.get("valor"):
+            regras.append(f"{b} strong {{ color: var(--ds-fraco); }}")
+    return "<style>" + "\n".join(regras) + "</style>"
+
+
+def cards_de_estado(chave, estados, padrao=None):
+    """Faixa de cards clicáveis; devolve a chave do card escolhido.
+
+    estados = [{"chave", "rotulo", "valor", "apoio", "estado": "atencao"|"ok"|"neutro"}]. Card com estado
+    "atencao" e valor > 0 acende em âmbar. Clicar no card já escolhido não o desmarca.
+    """
+    por_chave = {e["chave"]: e for e in estados}
+    if not por_chave:
+        return None
+    padrao = padrao if padrao in por_chave else estados[0]["chave"]
+    if st.session_state.get(chave) not in por_chave:
+        st.session_state[chave] = padrao
+
+    def rotulo(k):
+        e = por_chave[k]
+        apoio = str(e.get("apoio") or "").replace("*", "")
+        return f"{e['rotulo']}  \n**{e.get('valor', 0)}**  \n*{apoio}*" if apoio else f"{e['rotulo']}  \n**{e.get('valor', 0)}**"
+
+    st.html(_css_estados(chave, estados))
+    ultimo = chave + "__ultimo"
+
+    def _manter():   # clicar no card já escolhido desmarcaria (o segmented_control permite nenhum): fica o mesmo
+        if st.session_state.get(chave) is None:
+            st.session_state[chave] = st.session_state.get(ultimo, padrao)
+        st.session_state[ultimo] = st.session_state[chave]
+
+    escolha = st.segmented_control("Situação", list(por_chave), format_func=rotulo, key=chave, on_change=_manter,
+                                   label_visibility="collapsed", width="stretch")
+    return escolha or padrao

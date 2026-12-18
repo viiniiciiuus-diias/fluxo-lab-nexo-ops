@@ -1,31 +1,186 @@
 {% extends "base.html" %}
 {% block titulo %}Início{% endblock %}
+{% block classe %}cc{% endblock %}
+{% block cabeca %}<script src="/static/tema.js" defer></script>{% endblock %}
 {% block corpo %}
-<header class="saudacao">
+{# 14/12: tela inicial como centro de comando. Os números vêm do retrato dos painéis (painel.py); sem retrato, só o catálogo. #}
+<header class="cc-topo">
   <div>
     <h1>Olá, {{ sessao.nome.split()[0] }}</h1>
     <p class="sub">Perfil <b>{{ sessao.perfil }}</b>{% if not pode_alterar %}, somente consulta{% endif %}</p>
   </div>
-  {% if servicos %}
-  <ul class="servicos" aria-label="Situação dos painéis">{% for nome, ok in servicos.items() %}<li class="{{ 'ok' if ok else 'erro' }}">{{ nome }} {{ 'no ar' if ok else 'fora do ar' }}</li>{% endfor %}</ul>
-  {% endif %}
+  <ul class="cc-estado" aria-label="Situação do sistema">
+    {% if v %}<li class="{{ 'atencao' if v.velho else 'ok' }}" title="Os números desta tela são atualizados junto com a leitura dos XMLs, de 5 em 5 minutos">dados de {{ v.gerado }}{% if v.velho %} (há {{ v.idade }} min){% endif %}</li>{% endif %}
+    {% if v and v.robo %}<li class="{{ 'ok' if v.robo.ok else 'apagado' }}" title="{{ v.robo.texto }}">robô de pedidos {{ 'ligado' if v.robo.ok else 'parado' }}</li>{% endif %}
+    {% if servicos %}{% for nome, ok in servicos.items() %}<li class="{{ 'ok' if ok else 'erro' }}">{{ nome }} {{ 'no ar' if ok else 'fora do ar' }}</li>{% endfor %}{% endif %}
+  </ul>
 </header>
 {% if request.args.get('sem_acesso') %}<p class="erro">Seu perfil não tem acesso a esse painel.</p>{% endif %}
-{% for grupo, itens in grupos.items() %}
-<section class="grupo">
-  <h2>{{ grupo }}</h2>
-  <div class="grade">
-    {% for i in itens %}
-    <a class="modulo" href="{{ i.url }}"><b>{{ i.titulo }}</b><span>{{ i.descricao }}</span></a>
+
+{% if v %}
+{# 17/12 (redesign): 1ª linha = faturamento do mês (com a esfera decorativa) + medidor; 2ª = pedidos por etapa;
+   3ª = gráfico do mês + precisa de atenção. Os números são os mesmos do retrato (painel.py): nada novo é consultado. #}
+<section class="cc-hero-linha{{ ' so-um' if not v.medidor }}">
+  {% if v.mes %}
+  <article class="cc-hero" aria-labelledby="cc-hero-t">
+    <canvas id="esfera" class="cc-esfera" aria-hidden="true"></canvas>
+    <h2 id="cc-hero-t">Faturamento de {{ v.grafico.mes if v.grafico else 'este mês' }} até agora</h2>
+    <p class="cc-valor">{{ v.mes.valor }}</p>
+    {% if v.mes.variacao is not none %}
+    <p class="cc-var {{ 'sobe' if v.mes.variacao >= 0 else 'desce' }}"><b>{{ '▲ +' if v.mes.variacao >= 0 else '▼ ' }}{{ v.mes.variacao }}%</b> x o mesmo período de {{ v.grafico.mes_anterior if v.grafico else 'mês anterior' }} ({{ v.mes.anterior }})</p>
+    {% endif %}
+    <dl class="cc-mini">
+      <div><dt>Hoje</dt><dd>{{ v.mes.dia }}</dd><dd class="fraco">{{ v.mes.notas_dia }} nota(s) de venda</dd></div>
+      <div><dt>Notas de venda no mês</dt><dd>{{ v.mes.notas }}</dd></div>
+      {% if v.mes.previsao %}<div><dt>Previsão de fechamento</dt><dd>{{ v.mes.previsao.p50 }}</dd><dd class="fraco">provável: {{ v.mes.previsao.faixa }}</dd></div>{% endif %}
+    </dl>
+  </article>
+  {% else %}
+  <article class="cc-hero cc-contagem" aria-label="Notas do dia">
+    <canvas id="esfera" class="cc-esfera" aria-hidden="true"></canvas>
+    <h2>Notas de hoje</h2>
+    <dl class="cc-mini largo">
+      <div><dt>Notas emitidas hoje</dt><dd>{{ v.hoje.emitidas if v.hoje.emitidas is not none else '—' }}</dd><dd class="fraco">{{ v.hoje.canceladas or 0 }} cancelada(s)</dd></div>
+      <div><dt>Notas de venda hoje</dt><dd>{{ v.hoje.notas_venda if v.hoje.notas_venda is not none else '—' }}</dd></div>
+      <div><dt>Notas de venda no mês</dt><dd>{{ v.hoje.notas_mes if v.hoje.notas_mes is not none else '—' }}</dd></div>
+    </dl>
+  </article>
+  {% endif %}
+  {% if v.medidor %}
+  {% set md = v.medidor %}
+  <article class="cc-medidor" aria-labelledby="cc-med-t">
+    <h2 id="cc-med-t">Realizado x previsão do mês</h2>
+    <p class="cc-nota-topo">Referência: a previsão (P50) da página Previsão. Não há meta cadastrada.</p>
+    <svg viewBox="0 0 240 132" role="img" aria-label="{{ md.pct }}% da previsão do mês">
+      <defs><linearGradient id="ccMed" x1="0" x2="1"><stop offset="0" class="cor-2"/><stop offset="1" class="cor-1"/></linearGradient></defs>
+      <path class="cc-med-fundo" d="M 24 118 A 96 96 0 0 1 216 118" pathLength="1"/>
+      <path class="cc-med-arco" d="M 24 118 A 96 96 0 0 1 216 118" pathLength="1" stroke="url(#ccMed)" stroke-dasharray="{{ md.arco }} 1"/>
+    </svg>
+    <p class="cc-med-num"><b>{{ md.pct }}%</b><span>{{ md.realizado }} de {{ md.p50 }}</span></p>
+  </article>
+  {% endif %}
+</section>
+{% if v.fluxo %}
+<section class="cc-fluxo" aria-labelledby="cc-fluxo-t">
+  <div class="cc-sec-cab"><h2 id="cc-fluxo-t">Pedidos agora</h2><a href="{{ v.fluxo.url }}">Abrir a mesa de trabalho</a></div>
+  <ol>
+    {% for e in v.fluxo.etapas %}
+    <li class="{{ 'foco' if e.foco }}{{ ' zero' if not e.qtd }}"><a href="{{ v.fluxo.url }}"><b>{{ e.qtd }}</b><span>{{ e.rotulo }}</span></a></li>
     {% endfor %}
+  </ol>
+  {% if v.fluxo.agenda or v.fluxo.depois %}<p class="cc-nota">Fora da fila: {{ v.fluxo.agenda }} aguardando a data do agendamento e {{ v.fluxo.depois }} agendado(s) para mais de 2 dias úteis.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="cc-principal{{ ' so-um' if not v.mes }}">
+  {% if v.mes %}
+  <article class="cc-pulso" aria-labelledby="cc-pulso-t">
+    <h2 id="cc-pulso-t">Faturamento acumulado do mês</h2>
+    {% set g = v.grafico %}
+    {% if g %}
+    <svg class="cc-graf" viewBox="0 0 {{ g.largura }} {{ g.altura }}" role="img"
+         aria-label="Faturamento acumulado de {{ g.mes }} comparado com {{ g.mes_anterior }}{% if g.cone %} e a faixa provável até o fim do mês{% endif %}">
+      <defs>
+        <linearGradient id="ccArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="area-0"/><stop offset="1" class="area-1"/>
+        </linearGradient>
+        <linearGradient id="ccCone" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" class="cone-0"/><stop offset="1" class="cone-1"/>
+        </linearGradient>
+        <filter id="ccBrilho" x="-10%" y="-30%" width="120%" height="160%">
+          <feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      {% for m in g.marcas %}<line class="cc-grade-l" x1="{{ g.esq }}" x2="{{ g.dir }}" y1="{{ m.y }}" y2="{{ m.y }}"/><text class="cc-eixo" x="{{ g.esq - 8 }}" y="{{ m.y + 4 }}" text-anchor="end">{{ m.rotulo }}</text>{% endfor %}
+      <line class="cc-base" x1="{{ g.esq }}" x2="{{ g.dir }}" y1="{{ g.base }}" y2="{{ g.base }}"/>
+      {% if g.cone %}<polygon class="cc-cone" points="{{ g.cone }}" fill="url(#ccCone)"/>
+      <line class="cc-p50" x1="{{ g.p50.x1 }}" y1="{{ g.p50.y1 }}" x2="{{ g.p50.x2 }}" y2="{{ g.p50.y2 }}"/>{% endif %}
+      <polyline class="cc-ant" points="{{ g.anterior }}"/>
+      <polygon class="cc-area" points="{{ g.area }}" fill="url(#ccArea)"/>
+      <polyline class="cc-atual" points="{{ g.atual }}" filter="url(#ccBrilho)"/>
+      <circle class="cc-ponto-halo" cx="{{ g.ponto.x }}" cy="{{ g.ponto.y }}" r="9"/>
+      <circle class="cc-ponto" cx="{{ g.ponto.x }}" cy="{{ g.ponto.y }}" r="4.5"/>
+      {% for e in g.eixo_x %}<text class="cc-eixo" x="{{ e.x }}" y="{{ g.altura - 6 }}" text-anchor="middle">{{ e.rotulo }}</text>{% endfor %}
+    </svg>
+    <ul class="cc-legenda">
+      <li class="atual">{{ g.mes|capitalize }}, acumulado</li>
+      <li class="ant">{{ g.mes_anterior|capitalize }} ({{ v.mes.anterior }} até o mesmo dia)</li>
+      {% if g.cone %}<li class="cone">Faixa provável até o fim do mês (previsão de {{ v.mes.previsao.feita }})</li>{% endif %}
+    </ul>
+    {% endif %}
+  </article>
+  {% endif %}
+
+  <aside class="cc-atencao" id="atencao" aria-labelledby="cc-atencao-t">
+    <h2 id="cc-atencao-t">Precisa de atenção {% if v.avisos %}<span class="cc-conta">{{ v.avisos|length }}</span>{% endif %}</h2>
+    {% if v.avisos %}
+    <ul>
+      {% for a in v.avisos %}
+      <li><a class="cc-aviso {{ a.nivel }}" href="{{ a.url }}"><b class="qtd">{{ a.qtd }}</b><span>{{ a.titulo }}<small>{{ a.detalhe }}</small></span></a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="cc-tudo-ok">Nada pendente nas áreas que você acompanha.</p>
+    {% endif %}
+  </aside>
+</section>
+
+<section class="cc-duo{{ ' so-um' if not v.calor }}">
+  {% if v.calor %}
+  {% set c = v.calor %}
+  <article class="cc-calor" aria-labelledby="cc-calor-t">
+    <h2 id="cc-calor-t">Ritmo das últimas 12 semanas</h2>
+    <svg width="{{ c.largura }}" height="{{ c.altura }}" viewBox="0 0 {{ c.largura }} {{ c.altura }}" role="img" aria-label="Faturamento por dia nas últimas 12 semanas">
+      {% for m in c.meses %}<text class="cc-eixo" x="{{ m.x }}" y="11">{{ m.rotulo }}</text>{% endfor %}
+      {% for d in c.dias %}<text class="cc-eixo" x="0" y="{{ d.y }}">{{ d.rotulo }}</text>{% endfor %}
+      {% for q in c.celulas %}<rect class="n{{ q.nivel }}{{ ' hoje' if q.hoje }}" x="{{ q.x }}" y="{{ q.y }}" width="{{ c.tam }}" height="{{ c.tam }}" rx="3"><title>{{ q.dica }}</title></rect>{% endfor %}
+    </svg>
+    <p class="cc-escala"><span>menos</span><i class="n1"></i><i class="n2"></i><i class="n3"></i><i class="n4"></i><i class="n5"></i><span>mais (dia mais forte: {{ c.maior }})</span></p>
+  </article>
+  {% endif %}
+  <article class="cc-atividade" aria-labelledby="cc-ativ-t">
+    <h2 id="cc-ativ-t">Últimos acontecimentos</h2>
+    {% if v.atividade %}
+    <ol>
+      {% for e in v.atividade %}
+      <li class="{{ e.tipo }}"><time>{{ e.quando }}</time><span><b>{{ e.titulo }}</b>{% if e.detalhe %}<small>{{ e.detalhe }}</small>{% endif %}</span>{% if e.valor %}<em>{{ e.valor }}</em>{% endif %}</li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="cc-nota">Nada nos últimos 3 dias nas áreas que você acompanha.</p>
+    {% endif %}
+  </article>
+</section>
+
+{% if v.atalhos %}
+<section class="cc-atalhos" aria-labelledby="cc-atalhos-t">
+  <h2 id="cc-atalhos-t">Suas páginas mais usadas</h2>
+  <div class="cc-atalhos-grade">
+    {% for a in v.atalhos %}<a href="{{ a.url }}"><b>{{ a.titulo }}</b><span>{{ a.descricao }}</span></a>{% endfor %}
   </div>
 </section>
-{% else %}
-<p class="aviso">Seu perfil ainda não tem nenhuma página liberada. Fale com o administrador.</p>
-{% endfor %}
+{% endif %}
+{% if v.erros %}<p class="cc-nota">Parte do resumo não pôde ser lida agora ({{ v.erros|join(', ') }}). As páginas continuam funcionando.</p>{% endif %}
+{% endif %}
+
+<details class="cc-catalogo"{% if not v %} open{% endif %}>
+  <summary>Todas as páginas <span>{{ total_paginas }}</span></summary>
+  {% for grupo, itens in grupos.items() %}
+  <section class="grupo">
+    <h2>{{ grupo }}</h2>
+    <div class="grade">
+      {% for i in itens %}
+      <a class="modulo" href="{{ i.url }}"><b>{{ i.titulo }}</b><span>{{ i.descricao }}</span></a>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <p class="aviso">Seu perfil ainda não tem nenhuma página liberada. Fale com o administrador.</p>
+  {% endfor %}
+</details>
 {% if celular %}
-<section class="grupo celular">
-  <h2>Abrir no celular</h2>
+<details class="cc-catalogo celular">
+  <summary>Abrir no celular</summary>
   <div class="celular-corpo">
     <img class="qr" src="{{ celular.qr }}" alt="QR code com o endereço do portal">
     <div>
@@ -39,6 +194,6 @@
       </ul>
     </div>
   </div>
-</section>
+</details>
 {% endif %}
 {% endblock %}

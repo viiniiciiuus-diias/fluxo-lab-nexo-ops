@@ -9,7 +9,9 @@ from datetime import datetime
 
 from . import config
 
-VERSAO = 3
+VERSAO = 4
+# v4 (17/12, redesign aprovado pelo usuário): tabela preferencias_usuario (tema de cor de cada pessoa). Só cria a
+# tabela; nenhuma tabela existente muda. Quem não tem linha usa o tema padrão (vermelho). Backup antes, como sempre.
 # v3 (30/11, usuário): coluna sessoes.manter ("Manter conectado neste aparelho"): o celular do estoque não sai
 # sozinho a cada 30 min parado. Só acrescenta coluna; backup antes como sempre.
 # v2 (26/11): perfil "Gerenciador do estoque" e a permissão ver_estoque no perfil Logística (só acrescenta
@@ -80,6 +82,15 @@ CREATE INDEX ix_registro_usuario ON registro(usuario);
 """
 
 
+ESQUEMA_PREFERENCIAS = """
+CREATE TABLE IF NOT EXISTS preferencias_usuario (
+    usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id),
+    destaque TEXT NOT NULL,
+    efeitos INTEGER NOT NULL DEFAULT 1,
+    atualizado_em TEXT NOT NULL
+)"""
+
+
 def agora():
     return datetime.now().isoformat(timespec="seconds")
 
@@ -139,6 +150,7 @@ def _migrar(conn, caminho):
         colunas = {l[1] for l in conn.execute("PRAGMA table_info(sessoes)")}
         if versao < 3 and "manter" not in colunas:
             conn.execute("ALTER TABLE sessoes ADD COLUMN manter INTEGER NOT NULL DEFAULT 0")
+        conn.execute(ESQUEMA_PREFERENCIAS)
         conn.execute(f"PRAGMA user_version = {VERSAO}")
         conn.execute("COMMIT")
     except Exception:
@@ -153,3 +165,26 @@ def permissoes_do_usuario(conn, usuario_id):
            UNION SELECT permissao FROM usuario_permissoes_extras WHERE usuario_id = ?""",
         (usuario_id, usuario_id)).fetchall()
     return sorted({l[0] for l in linhas})
+
+
+def preferencias(conn, usuario_id):
+    """Tema da pessoa: {"destaque": id do tema ou "#RRGGBB", "efeitos": bool}. Sem escolha = padrão."""
+    from . import temas
+    linha = conn.execute("SELECT destaque, efeitos FROM preferencias_usuario WHERE usuario_id = ?",
+                         (usuario_id,)).fetchone()
+    if linha is None:
+        return {"destaque": temas.PADRAO, "efeitos": True, "escolhido": False}
+    return {"destaque": temas.normalizar(linha["destaque"]) or temas.PADRAO, "efeitos": bool(linha["efeitos"]),
+            "escolhido": True}
+
+
+def gravar_preferencias(conn, usuario_id, destaque, efeitos):
+    """Grava (ou troca) o tema da pessoa. Recusa valor fora do formato (ValueError)."""
+    from . import temas
+    valor = temas.normalizar(destaque)
+    if valor is None:
+        raise ValueError("cor inválida")
+    conn.execute("""INSERT INTO preferencias_usuario (usuario_id, destaque, efeitos, atualizado_em) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(usuario_id) DO UPDATE SET destaque = excluded.destaque, efeitos = excluded.efeitos,
+                    atualizado_em = excluded.atualizado_em""", (usuario_id, valor, 1 if efeitos else 0, agora()))
+    return valor

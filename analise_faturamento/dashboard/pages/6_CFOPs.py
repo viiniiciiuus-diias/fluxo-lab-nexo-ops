@@ -18,9 +18,10 @@ require_login("cfops")
 inject_card_css()
 
 notas, itens, _, _ = carregar_dados()
+# 14/12: cabeçalho antes da barra de filtros (os filtros saíram do menu lateral e ficam no topo da página)
+page_header("CFOPs", "Distribuição do faturamento e volume por código fiscal.", "Análise Faturamento")
 _, itens, _ = aplicar_filtros(notas, itens)
 
-page_header("CFOPs", "Distribuição do faturamento e volume por código fiscal.", "Análise Faturamento")
 
 # 17/11: itens de nota cancelada não são operação: ficam fora (antes entravam no total)
 itens = itens[itens["tipo_operacao"] != "CANCELADA"]

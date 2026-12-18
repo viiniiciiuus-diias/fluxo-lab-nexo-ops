@@ -68,10 +68,18 @@ if not tem_tabelas:
 st.button("🔄 Atualizar agora", key="sep_atualizar",
           help=f"Relê tudo agora. As listas de baixo também se atualizam sozinhas a cada {ATUALIZAR_S} s.")
 
-# =========================================================
-# PEDIDOS PARADOS
-# =========================================================
-aberto, dias, exibir_todos = tc.parados(quadro, hoje, "sep")
+# 11/12 (usuário): pedidos liberados pelo portal: urgentes, novos sem ciente e cientes não separados + procurar pedido
+from utils import liberacoes as lib, tela_liberacoes as tl  # noqa: E402
+# 14/12 (usuário: "a logística tem que descer muito a tela para começar a colocar a separação"): no topo só o que pede
+# ação (urgentes e novos sem ciente); a lista "Cientes, ainda não separados" saiu (os mesmos pedidos estão no formulário)
+tl.area_logistica(quem, pode_separar, compacta=True)
+with tc.conectar_leitura() as _c:
+    _lib = lib.lista(_c)
+_urgentes = {int(p) for p, u in zip(_lib["numero"], _lib["urgente"]) if u}
+
+# 14/12: o aviso de pedidos parados (dias, "Exibir todos", cards) e a lista "Pedidos sem NF" desceram para o
+# "Acompanhamento", recolhido, no fim da página; o formulário vem logo depois dos avisos
+aberto = sep.em_aberto(quadro)
 COLS = tc.COLS
 
 # =========================================================
@@ -81,16 +89,30 @@ COLS = tc.COLS
 # =========================================================
 st.subheader("Liberar para faturamento")
 a_liberar = aberto[aberto["situacao"] != sep.NO_FATURAMENTO]
+# 11/12: urgentes primeiro na lista do formulário, com 🔴
+a_liberar = a_liberar.assign(_urg=a_liberar["pedido"].isin(_urgentes)).sort_values("_urg", ascending=False, kind="stable")
 if not pode_separar:
     st.info("Só consulta: liberar pedidos precisa da permissão \"Separar e conferir pedidos\" no portal.")
 elif a_liberar.empty:
     st.caption("Nenhum pedido esperando separação.")
 else:
+    # 16/12 (usuário: "a logística diz que não aparecem os pedidos", ex. 900708): depois do Ciente o pedido só ficava dentro da
+    # caixa "Pedido". Lista visível de tudo o que falta separar, a mesma da caixa.
+    st.markdown(f"**📦 A separar ({len(a_liberar)})**")
+    st.dataframe(pd.DataFrame({
+        "Pedido": a_liberar["pedido"].astype(int),
+        "": a_liberar["_urg"].map({True: "🔴 URGENTE", False: ""}),
+        "Cliente": a_liberar["cliente"].fillna(""),
+        "Tipo": a_liberar["tipo_envio"].fillna(""),
+        "Liberado em": pd.to_datetime(a_liberar["liberado_em"], errors="coerce").dt.strftime("%d/%m %H:%M"),
+        "Situação": a_liberar["situacao"],
+    }), hide_index=True, width="stretch", height=min(38 + 35 * len(a_liberar), 400),
+        column_config={"Pedido": st.column_config.NumberColumn("Pedido", format="%d")}, key="sep_a_separar")
     st.caption("Escolha o pedido, preencha os horários e as caixas e clique em **Liberar para faturamento**.")
 
     def rotulo(p):
         r = a_liberar[a_liberar["pedido"] == p].iloc[0]
-        return f"{p} · {r['cliente'] or 'cliente ?'}"
+        return f"{'🔴 URGENTE · ' if r['_urg'] else ''}{p} · {r['cliente'] or 'cliente ?'}"
 
     # 25/11: o Enter não envia mais o formulário (teclar Enter no nome novo ou no horário mandava tudo pela metade) e um
     # erro não apaga o que foi digitado. Depois de gravar, o formulário ganha outro número (n): os campos nascem de
@@ -154,6 +176,32 @@ if st.session_state.get("sep_msg"):
     _msg = st.session_state.pop("sep_msg")
     st.success("✅ " + _msg)
     st.toast(_msg, icon="✅")
+
+# 08/12 (usuário): tirar nomes da lista "Quem conferiu" (o histórico não muda; dá para voltar)
+if pode_separar:
+    with st.expander("👥 Nomes da lista \"Quem conferiu\""):
+        st.caption("Tira da lista um nome que não deve mais aparecer (escrito diferente ou pessoa que saiu). Os pedidos "
+                   "já lançados continuam com o nome que tinham; dá para voltar o nome para a lista depois.")
+        with tc.conectar_leitura() as conn:
+            todos_nomes = sep.separadores(conn, todos=True)
+            ocultos_nomes = sep.separadores_ocultos(conn)
+        o1, o2 = st.columns(2)
+        tirar_nomes = o1.multiselect("Tirar da lista", [x for x in todos_nomes if x not in ocultos_nomes],
+                                     key="sep_ocultar_nomes", placeholder="escolha os nomes")
+        if o1.button("🗑️ Tirar da lista", key="sep_ocultar_btn", disabled=not tirar_nomes):
+            with closing(get_connection()) as conn_rw:
+                saiu = sep.ocultar_separadores(conn_rw, tirar_nomes, quem)
+            st.session_state.pop("sep_ocultar_nomes", None)
+            st.session_state["sep_msg"] = f"Saíram da lista: {', '.join(saiu) or 'nenhum (já estavam fora)'}."
+            st.rerun()
+        voltar_nomes = o2.multiselect("Fora da lista", ocultos_nomes, key="sep_mostrar_nomes",
+                                      placeholder="nenhum" if not ocultos_nomes else "escolha para voltar")
+        if o2.button("↩️ Voltar para a lista", key="sep_mostrar_btn", disabled=not voltar_nomes):
+            with closing(get_connection()) as conn_rw:
+                sep.mostrar_separadores(conn_rw, voltar_nomes)
+            st.session_state.pop("sep_mostrar_nomes", None)
+            st.session_state["sep_msg"] = f"Voltaram para a lista: {', '.join(voltar_nomes)}."
+            st.rerun()
 
 # 26/11 (usuário, item 9): trocar o transporte depois de lançado (antes ou depois da NF)
 if pode_separar:
@@ -231,14 +279,21 @@ def listas():
                            "conferiu": "Conferiu", "transporte": "Transporte", "caixas": "Caixas",
                            "situacao_txt": "Situação agora", "por": "Lançado por"})
 
-    # =========================================================
-    # PEDIDOS EM ABERTO
-    # =========================================================
+
+listas()
+
+# 14/12: procurar pedido, acompanhamento e relatórios recolhidos (a logística quase não usa; ficam a um clique)
+with st.expander("🔎 Procurar pedido (linha do tempo)"):
+    tl.procurar("sep", quadro)
+
+with st.expander("⏰ Acompanhamento: pedidos parados e pedidos sem NF"):
+    tc.parados(quadro, hoje, "sep")
+    exibir_todos = st.session_state.get("sep_exibir_todos", False)
     lista = aberto if exibir_todos else aberto[~aberto["sem_aviso"].fillna(False).astype(bool)]
     ocultos = len(aberto) - len(lista)
-    st.subheader(f"Pedidos sem NF ({len(lista)})")
+    st.markdown(f"**Pedidos sem NF ({len(lista)})**")
     if ocultos:
-        st.caption(f"{ocultos} pedido(s) de clientes fora do aviso não aparecem aqui: ligue \"Exibir todos\" no topo.")
+        st.caption(f"{ocultos} pedido(s) de clientes fora do aviso não aparecem aqui: ligue \"Exibir todos\" acima.")
     if lista.empty:
         st.success("Nenhum pedido sem NF fora dos clientes de agendamento." if ocultos
                    else "Todos os pedidos liberados já têm NF.")
@@ -246,9 +301,6 @@ def listas():
         st.dataframe(lista[["pedido", "cliente", "tipo_envio", "liberado_em", "dias_uteis", "situacao", "sem_aviso",
                              "inicio", "fim", "entregue", "minutos_separacao", "por", "nf_provavel"]],
                      hide_index=True, width="stretch", column_config=COLS)
-
-
-listas()
 
 # =========================================================
 # RELATÓRIOS (por dia, histórico) e EXPORTAR, recolhidos para a tela ficar simples (25/11)
@@ -258,19 +310,18 @@ from utils import exportar_logistica as exl  # noqa: E402
 with st.expander("Pedidos por dia (liberados, separados, faturados)"):
     tc.por_dia(quadro, hoje)
 tc.historico(quadro)
-st.subheader("Exportar para Excel")
-
-st.caption("Todos os pedidos da fila com a separação (etapas, horários, quem anotou, caixas e volumes, NF) e o "
+_exp_excel = st.expander("Exportar para Excel")
+_exp_excel.caption("Todos os pedidos da fila com a separação (etapas, horários, quem anotou, caixas e volumes, NF) e o "
            "histórico de todas as anotações, inclusive as desfeitas. Uma cópia com a separação e os romaneios é "
            f"gravada todo dia a partir das {exl.HORA_COPIA}h na pasta da rede FATURAMENTO\\SISTEMA (EXCEL).")
 _arq, _quando = exl.ultima_copia()
-st.caption(f"Última cópia diária: {_arq.name} ({_quando:%d/%m %H:%M})." if _arq else
+_exp_excel.caption(f"Última cópia diária: {_arq.name} ({_quando:%d/%m %H:%M})." if _arq else
            "Ainda não há cópia diária na pasta (ou a rede não respondeu).")
-if st.button("Preparar o Excel da separação", key="sep_exportar"):
+if _exp_excel.button("Preparar o Excel da separação", key="sep_exportar"):
     with tc.conectar_leitura() as conn:
         st.session_state["sep_xlsx"] = exl.planilha_separacao(conn, hoje)
 if st.session_state.get("sep_xlsx"):
-    st.download_button("⬇️ Baixar o Excel", st.session_state["sep_xlsx"], type="primary", key="sep_baixar_xlsx",
+    _exp_excel.download_button("⬇️ Baixar o Excel", st.session_state["sep_xlsx"], type="primary", key="sep_baixar_xlsx",
                        file_name=f"Relatorio Separacao de pedidos {datetime.now():%d-%m-%Y}.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 st.caption("Marcar como faturado, encerrar pedido e clientes fora do aviso ficam na página Faturar, aba Controle.")

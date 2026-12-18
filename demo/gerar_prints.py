@@ -14,7 +14,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 DESTINO = RAIZ / "docs" / "prints"
 PORTAL, FAT, FRETE = "http://localhost:8600", "http://localhost:8601", "http://localhost:8602"
 SENHA = os.environ.get("CR_DEMO_SENHA") or "NexoOps#Portfolio2026"
-CANAL = "chrome"
+CANAL = os.environ.get("CR_PRINTS_CANAL", "chrome") or None
 
 TELAS_PORTAL = [("01_portal_login", "/entrar", None), ("02_portal_inicio", "/", "admin.demo"),
                 ("03_portal_estoque_3d", "/estoque", "admin.demo"), ("04_portal_registro", "/admin/registro", "admin.demo")]
@@ -22,6 +22,7 @@ TELAS_PAINEIS = [("10_faturamento_visao_geral", FAT + "/"), ("11_faturamento_ven
                  ("12_faturamento_regioes", FAT + "/Regioes"), ("13_faturamento_saude_dos_dados", FAT + "/Saude_dos_Dados"),
                  ("14_faturamento_faturar", FAT + "/Faturar"), ("15_faturamento_filial", FAT + "/Fitora"),
                  ("16_faturamento_resumo_do_dia", FAT + "/Resumo_do_dia"),
+                 ("17_faturamento_central", FAT + "/Central_de_Analises"),
                  ("20_fretes_analise", FRETE + "/"), ("21_fretes_cotacoes", FRETE + "/Cotacoes"),
                  ("22_fretes_atualizar_planilha", FRETE + "/Atualizar_planilha"),
                  ("23_fretes_saidas_do_dia", FRETE + "/Saidas_do_dia"), ("24_fretes_agendamentos", FRETE + "/Agendamentos"),

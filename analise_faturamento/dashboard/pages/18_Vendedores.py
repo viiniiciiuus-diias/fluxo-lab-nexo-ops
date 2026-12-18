@@ -15,7 +15,7 @@ from utils.portal import exigir_acesso  # noqa: E402
 exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
 st.set_page_config(page_title="Vendedores", page_icon="🧑‍💼", layout="wide")  # 01/12: sem isto a página ficava "colada nas laterais"
 
-from utils import relatorios as rel, vendedores as V  # noqa: E402
+from utils import curva_abc as ABC, relatorios as rel, vendedores as V  # noqa: E402
 from utils.data_loader import carregar_dados  # noqa: E402
 from utils.periodo import filtro_periodo  # noqa: E402
 from utils.operation_pages import moeda  # noqa: E402
@@ -88,6 +88,7 @@ sem_anterior = V.cobertura(anterior)[2] if not anterior.empty else 0.0
 if sem_anterior >= 20:      # antes de nov/26 quase não há PDF de pedido: comparação enganaria
     res["Variação"] = None
 pedido_pct, historico_pct, sem_pct = V.cobertura(df)
+res, res_abc = V.abc_vendedores(res)           # 10/12: curva ABC dos vendedores
 com_vendedor = res[res["Vendedor"] != V.SEM_VENDEDOR]
 
 c = st.columns(4)
@@ -122,7 +123,11 @@ fig = px.bar(graf, x="Faturamento", y="Vendedor", orientation="h", text=graf["Fa
 fig.update_traces(textposition="outside", cliponaxis=False)
 fig.update_layout(height=max(320, 30 * len(graf) + 80), separators=",.", margin=dict(r=110))
 st.plotly_chart(fig, width="stretch")
+if not com_vendedor.empty:
+    st.caption("Curva ABC dos vendedores: " + ABC.frase(res_abc, "vendedores")
+               + " A = os que somam até 80% do faturamento, B = até 95%, C = o resto.")
 st.dataframe(res, hide_index=True, width="stretch", column_config={
+    "ABC": st.column_config.TextColumn("ABC", width="small", help="Curva ABC dos vendedores (sem vendedor fica fora)."),
     "Faturamento": st.column_config.NumberColumn(format="R$ %.2f"),
     "% do total": st.column_config.ProgressColumn(format="%.1f%%", min_value=0,
                                                   max_value=float(max(res["% do total"].max(), 1))),
@@ -199,9 +204,13 @@ cli["DANFEs"] = [f"{sum(n in danfes for n in nfs_por_cliente.get(d, []))} de {le
                  for d in cli["documento"]]
 st.caption(f"{len(cli)} cliente(s) · {moeda(cli['Faturamento'].sum())} no período. Marque a caixinha à esquerda dos "
            "clientes para baixar as DANFEs deles.")
+if not cli.empty:
+    st.caption("Curva ABC da carteira (coluna ABC): "
+               + ABC.frase(ABC.resumo(ABC.classificar(cli, "Faturamento"), "Faturamento"), "clientes"))
 sel_cli = st.dataframe(
     cli.drop(columns="documento"), hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
     key=f"vend_cli_{escolhido}", column_config={
+        "ABC": st.column_config.TextColumn("ABC", width="small", help="Curva ABC da carteira deste vendedor."),
         "Faturamento": st.column_config.NumberColumn(format="R$ %.2f"),
         "% do vendedor": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=100),
         "Ticket médio": st.column_config.NumberColumn(format="R$ %.2f"),

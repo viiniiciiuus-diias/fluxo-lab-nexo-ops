@@ -501,24 +501,46 @@ def anotar(conn, pedido, transportadora, situacao, valor=None, prazo=None):
 
 
 def escolher(conn, pedido, transportadora):
-    """Marca a vencedora (só uma por pedido; precisa ter respondido) e fecha a cotação."""
+    """Marca a vencedora (só uma por pedido; precisa ter respondido) e fecha a cotação.
+
+    15/12 (usuário): volta a ser usada, como "transportadora escolhida" ANTES da NF (Cotações > Cotadas e ainda sem
+    NF; o Faturar mostra). Na planilha de fretes quem manda continua sendo a transportadora da NF (09/11): o
+    historico_cotacoes e o VALOR DO FRETE não leem esta marca. Cada troca fica em cotacao_edicoes (campo "escolhida").
+    """
     pedido, nome = int(pedido), str(transportadora).strip().upper()
-    linha = conn.execute("SELECT situacao FROM propostas WHERE pedido = ? AND transportadora = ?",
+    linha = conn.execute("SELECT situacao FROM propostas WHERE pedido = ? AND transportadora = ?"
+                         + (" AND excluida_em IS NULL" if "excluida_em" in _colunas(conn, "propostas") else ""),
                          (pedido, nome)).fetchone()
     if linha is None:
         raise ValueError(f"{nome} não está na cotação do pedido {pedido}.")
     if linha["situacao"] != RESPONDEU:
         raise ValueError(f"{nome} não respondeu: só dá para escolher quem mandou valor e prazo.")
+    antes = (cotacao(conn, pedido) or {"escolhida": None})["escolhida"]
+    if antes == nome:
+        return
+    quando = agora()
     conn.execute("UPDATE propostas SET escolhida = (transportadora = ?), atualizada_em = ? WHERE pedido = ?",
-                 (nome, agora(), pedido))
-    conn.execute("UPDATE cotacoes SET escolhida = ?, fechada_em = ? WHERE pedido = ?", (nome, agora(), pedido))
+                 (nome, quando, pedido))
+    conn.execute("UPDATE cotacoes SET escolhida = ?, fechada_em = ? WHERE pedido = ?", (nome, quando, pedido))
+    _anotar_edicao(conn, pedido, "escolhida", antes, nome, quando)
     conn.commit()
 
 
 def desfazer_escolha(conn, pedido):
-    conn.execute("UPDATE propostas SET escolhida = 0, atualizada_em = ? WHERE pedido = ?", (agora(), int(pedido)))
+    antes = (cotacao(conn, pedido) or {"escolhida": None})["escolhida"]
+    quando = agora()
+    conn.execute("UPDATE propostas SET escolhida = 0, atualizada_em = ? WHERE pedido = ?", (quando, int(pedido)))
     conn.execute("UPDATE cotacoes SET escolhida = NULL, fechada_em = NULL WHERE pedido = ?", (int(pedido),))
+    if antes is not None:
+        _anotar_edicao(conn, pedido, "escolhida", antes, None, quando)
     conn.commit()
+
+
+def _anotar_edicao(conn, pedido, campo, antes, depois, quando):
+    """15/12: histórico da escolha (a tabela nasce no `conectar`; banco antigo sem ela = sem histórico)."""
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'cotacao_edicoes'").fetchone():
+        conn.execute("INSERT INTO cotacao_edicoes (pedido, campo, antes, depois, editado_em) VALUES (?, ?, ?, ?, ?)",
+                     (int(pedido), campo, antes, depois, quando))
 
 
 def cotacao(conn, pedido):

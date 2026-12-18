@@ -3,7 +3,8 @@
 Etapa 1: marcar a nota de DEVOLUÇÃO/TROCA (a nota refeita depois de uma devolução do cliente). Ela não soma no faturamento
 líquido (a primeira nota já foi faturada), fica fora do romaneio/aba Fretes quando a mercadoria não sai de novo e não
 cobra boleto quando o cliente continua pagando o da nota original. Regras em `utils/trocas.py`.
-Etapa 2 (depois): ler os XMLs/DANFEs das devoluções da pasta NOTAS DEVOLUÇÃO CLIENTE e ligar à nota original.
+Etapa 2 (11/12): seção "Notas de devolução do cliente" lê os XMLs/DANFEs da pasta NOTAS DEVOLUÇÃO CLIENTE e liga cada
+uma à NF da Nexo Ops pela chave (utils/devolucoes_cliente.py; só leitura).
 """
 import sqlite3
 from contextlib import closing
@@ -16,11 +17,11 @@ recarregar_modulos_alterados()  # usa o código novo sem precisar reabrir o dash
 from utils.portal import exigir_acesso  # noqa: E402
 exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
 
-from utils import recusas, trocas  # noqa: E402
+from utils import recusas, recusas_cadeia, trocas  # noqa: E402
 from utils.acesso import esta_maquina  # noqa: E402
 from utils.auth import require_login  # noqa: E402
 from utils.db import get_connection  # noqa: E402
-from utils.operation_pages import moeda  # noqa: E402
+from utils.operation_pages import dataframe_brl, moeda  # noqa: E402
 from utils.paths import DB_PATH  # noqa: E402
 from utils.portal import pode, usuario  # noqa: E402
 from utils.ui import inject_card_css, metric_card, page_header  # noqa: E402
@@ -65,6 +66,132 @@ st.caption("Quando o cliente devolve uma nota e a empresa emite outra no lugar (
            "sai do faturamento líquido em todas as páginas e relatórios e aparece como linha informativa "
            "\"Devolução/Troca\".")
 
+# ---------------------------------------------------------------- visão geral (10/12)
+# 10/12 (usuário): "uma página para devolução, com todas as informações: pedido, pedido novo caso tenha, nota, valor, se
+# tinha boleto". Junta recusas e trocas numa tabela só (utils/devolucoes_visao.py; só leitura).
+st.subheader("Visão geral das devoluções")
+from utils import devolucoes_visao as DV, pendencias, saude  # noqa: E402
+
+_nomes_bol = pendencias.nomes_boletos()
+with _ro() as conn:
+    visao = DV.visao(conn, saude.ler_condicoes_sem_boleto(pendencias.ARQUIVO_CONDICOES),
+                     saude.boletos_por_nf(_nomes_bol) if _nomes_bol is not None else None)
+if visao.empty:
+    st.caption("Nenhuma devolução registrada ainda (recusas e trocas aparecem aqui depois de registradas abaixo).")
+else:
+    v1, v2 = st.columns([1, 2])
+    tipos = v1.pills("Tipo", ["Recusa", "Troca"], selection_mode="multi", key="dv_tipo")
+    busca = v2.text_input("Procurar (cliente, pedido ou NF)", key="dv_busca", placeholder="ex.: 900978 ou nome do cliente")
+    vv = visao[visao["Tipo"].isin(tipos)] if tipos else visao
+    if busca.strip():
+        alvo = busca.strip().upper()
+        texto = vv.astype(str).apply(lambda s: s.str.upper()).agg(" ".join, axis=1)
+        vv = vv[texto.str.contains(alvo, regex=False)]
+    st.caption(f"{len(vv)} devolução(ões) · {moeda(float(vv['Valor'].fillna(0).sum()))} nas notas originais. "
+               "Boleto = pela condição de pagamento do pedido (mesma regra da Saúde dos dados); \"Parcelas no XML\" = "
+               "duplicatas da nota; \"Boletos na pasta\" = PDFs achados na pasta de boletos da rede.")
+    from utils.operation_pages import dataframe_brl  # noqa: E402
+    sel_dv = dataframe_brl(vv.drop(columns=["Origem do pedido"]), hide_index=True, width="stretch", on_select="rerun",
+                          selection_mode="single-row", key="dv_tabela", column_config={
+        "Pedido": st.column_config.NumberColumn(format="%d"), "Pedido novo": st.column_config.NumberColumn(format="%d"),
+        "NF original": st.column_config.NumberColumn(format="%d"), "NF nova": st.column_config.NumberColumn(format="%d"),
+        "NF de entrada": st.column_config.NumberColumn(format="%d", help="Nota própria de devolução emitida pela Nexo Ops (recusa)."),
+        "Valor": st.column_config.NumberColumn(format="R$ %.2f"), "Valor da nova": st.column_config.NumberColumn(format="R$ %.2f"),
+        "Emissão": st.column_config.DateColumn(format="DD/MM/YYYY"),
+        "Emissão da nova": st.column_config.DateColumn(format="DD/MM/YYYY"),
+        "Cliente": st.column_config.TextColumn(width="medium"), "Motivo": st.column_config.TextColumn(width="medium")})
+    linhas_dv = [i for i in (sel_dv.selection.rows if sel_dv and sel_dv.selection else []) if 0 <= i < len(vv)]
+    if linhas_dv:
+        d = vv.iloc[linhas_dv[0]]
+
+        def _v(x, fmt=None):
+            if x is None or (not isinstance(x, str) and pd.isna(x)) or x == "":
+                return "—"
+            if fmt == "moeda":
+                return moeda(float(x))
+            if fmt == "data":
+                return pd.Timestamp(x).strftime("%d/%m/%Y")
+            return str(x) if isinstance(x, str) else str(int(x))
+
+        with st.container(border=True):
+            st.markdown(f"**{d['Tipo']} · {d['Cliente']}** — {d['Situação']}")
+            f1, f2 = st.columns(2)
+            orig = [f"Pedido: **{_v(d['Pedido'])}**" + (f" ({d['Origem do pedido']})" if d["Origem do pedido"] else ""),
+                    f"NF: **{_v(d['NF original'])}** de {_v(d['Emissão'], 'data')}",
+                    f"Valor: **{_v(d['Valor'], 'moeda')}**",
+                    f"Condição: {_v(d['Condição de pagamento'])}",
+                    f"Boleto: **{d['Boleto']}** · parcelas no XML: {d['Parcelas no XML']} · na pasta: {d['Boletos na pasta']}"]
+            if d["Tipo"] == "Recusa":
+                orig.append(f"NF de entrada (devolução da Nexo Ops): **{_v(d['NF de entrada'])}**")
+            with f1:
+                st.markdown("**Original (devolvida)**")
+                st.markdown("\n".join("- " + x for x in orig))
+            with f2:
+                st.markdown("**Nova (reenvio/troca)**")
+                if pd.isna(d["NF nova"]) and pd.isna(d["Pedido novo"]):
+                    st.markdown("- Sem nota nova" + (" (somente recusa)" if d["Situação"] == recusas.SOMENTE_RECUSA
+                                                     else " registrada ainda"))
+                else:
+                    nova = [f"Pedido novo: **{_v(d['Pedido novo'])}**",
+                            f"NF nova: **{_v(d['NF nova'])}** de {_v(d['Emissão da nova'], 'data')}",
+                            f"Valor: **{_v(d['Valor da nova'], 'moeda')}**",
+                            f"Boleto: {_v(d['Boleto da nova'])}"]
+                    st.markdown("\n".join("- " + x for x in nova))
+            if d["Motivo"]:
+                st.caption(f"Motivo: {d['Motivo']}")
+    else:
+        st.caption("Clique numa linha para ver a ficha da devolução.")
+
+# ---------------------------------------------------------------- notas do cliente (etapa 2, 11/12)
+# XML/DANFE da devolução emitida pelo cliente, salvos na pasta NOTAS DEVOLUÇÃO CLIENTE: ligados à NF da Nexo Ops pela chave que a
+# própria nota traz (utils/devolucoes_cliente.py; só leitura).
+st.subheader("Notas de devolução do cliente (pasta da rede)")
+from utils import devolucoes_cliente as DC  # noqa: E402
+
+
+@st.cache_data(show_spinner=False, ttl=600)
+def _ler_devolucoes_cliente(_assinatura):
+    return DC.ler_pasta()
+
+
+_assin = DC.assinatura()
+if _assin is None:
+    st.caption(f"A pasta {DC.pasta()} não abriu agora (rede fora do ar?).")
+else:
+    _devs, _erros_dc = _ler_devolucoes_cliente(_assin)
+    with _ro() as conn:
+        nfd = DC.visao(conn, _devs)
+    if nfd.empty:
+        st.caption("Nenhuma nota de devolução do cliente na pasta NOTAS DEVOLUÇÃO CLIENTE.")
+    else:
+        sem = nfd[nfd["Situação no sistema"] == DC.SEM_TRATAMENTO]
+        k = st.columns(3)
+        with k[0]:
+            metric_card("notas do cliente na pasta", len(nfd), f"{int((nfd['Devolução'] == DC.TOTAL).sum())} total, "
+                        f"{int((nfd['Devolução'] == DC.PARCIAL).sum())} parcial")
+        with k[1]:
+            metric_card("sem tratamento no sistema", len(sem), "a NF devolvida continua somando no faturamento",
+                        ajuda="Nenhuma troca nem recusa registrada para a NF devolvida.")
+        with k[2]:
+            metric_card("valor das NFs sem tratamento", moeda(float(sem["Valor da NF"].fillna(0).sum())),
+                        "valor das notas da Nexo Ops devolvidas")
+        st.caption("Cada nota que o cliente emite para devolver mercadoria (XML ou DANFE salvos na pasta NOTAS DEVOLUÇÃO "
+                   "CLIENTE) ligada à NF da Nexo Ops pela chave que a própria nota traz. **Devolução** total ou parcial: pelos "
+                   "itens (código e quantidade) quando há XML; só com a DANFE, pelo valor. **Situação no sistema**: troca ou "
+                   "recusa já registrada nesta página; \"sem tratamento\" = nada registrado e a NF devolvida continua no "
+                   "faturamento. Esta lista só lê: nada muda no faturamento por causa dela.")
+        dataframe_brl(nfd, hide_index=True, width="stretch", column_config={
+            "NF do cliente": st.column_config.NumberColumn(format="%d"), "NF devolvida": st.column_config.NumberColumn(format="%d"),
+            "Emissão": st.column_config.DateColumn(format="DD/MM/YYYY"),
+            "Emissão da NF": st.column_config.DateColumn(format="DD/MM/YYYY"),
+            "Valor da devolução": st.column_config.NumberColumn(format="R$ %.2f"),
+            "Valor da NF": st.column_config.NumberColumn(format="R$ %.2f"),
+            "Cliente": st.column_config.TextColumn(width="medium"),
+            "Situação no sistema": st.column_config.TextColumn(width="medium")})
+    for nome, motivo in _erros_dc:
+        st.warning(f"{nome}: {motivo}")
+
+st.divider()
 # ---------------------------------------------------------------- marcar
 st.subheader("Marcar nota de devolução/troca")
 if not pode_gravar:
@@ -193,6 +320,13 @@ if pode_gravar and estrutura_ok:
     nf_ent = e3.number_input("NF de entrada da empresa (opcional)", min_value=1, step=1, format="%d", key=f"rec_ent_{k}",
                              value=atual.get("nf_devolucao"), placeholder="a nota própria de devolução")
     motivo_rec = st.text_input("Motivo / observação (opcional)", value=atual.get("motivo") or "", key=f"rec_mot_{k}")
+    if nf_rec and not nf_sub and not somente:
+        with _ro() as conn:
+            sug = recusas_cadeia.sugestoes_substituta(conn, nf_rec)
+        if not sug.empty:
+            st.info("Possível substituta (mesmo cliente e mesmo valor, emitida depois). É só sugestão: confira e digite "
+                    "a NF no campo acima se for ela. " + ", ".join(f"NF {int(r.NF)} de {r['Emissão']}"
+                                                                    for _, r in sug.iterrows()))
     if somente:
         nf_sub = None
     erros = ["Informe a NF recusada."]
@@ -238,6 +372,11 @@ if pode_gravar and estrutura_ok:
             st.session_state["dev_erro"] = str(erro)
         st.rerun()
 
+# ---------------------------------------------------------------- rastrear (14/12)
+st.subheader("🔎 Rastrear documento")
+from utils import tela_rastreio  # noqa: E402
+tela_rastreio.mostrar(_ro, quem, pode_tratativa=esta_maquina() or pode("conferir_pagamentos") or pode("registrar_pagamento"))
+
 with st.expander("Histórico das recusas (quem mudou o quê)"):
     with _ro() as conn:
         hist = recusas.historico(conn)
@@ -248,5 +387,3 @@ with st.expander("Histórico das recusas (quem mudou o quê)"):
             "NF recusada": st.column_config.NumberColumn(format="%d"),
             "Quando": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm")})
 
-st.caption("Em breve (etapa 2): leitura automática dos XMLs e DANFEs salvos na pasta NOTAS DEVOLUÇÃO CLIENTE, com o "
-           "vínculo à nota original pela chave que o próprio XML traz.")

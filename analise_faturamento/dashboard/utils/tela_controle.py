@@ -126,7 +126,7 @@ def marcar_faturado(aberto, quem, chave):
 
 
 def encerrar(quadro, aberto, quem, chave):
-    with st.expander("Encerrar pedido que não vai ter NF (cancelado, juntado em outro) ou reabrir"):
+    with st.expander("Encerrar pedido que não vai ter NF (cancelado, juntado em outro) ou reabrir", key=f"exp_encerrar_{chave}", on_change="rerun"):
         st.caption("O pedido sai do aviso e da lista de pedidos sem NF. Nada é apagado e dá para reabrir.")
         with st.form(f"{chave}_encerrar", clear_on_submit=True):
             e1, e2, e3 = st.columns([2, 1, 3])

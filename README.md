@@ -42,10 +42,10 @@ Estes sistemas leem esses arquivos **sem mexer neles**, guardam tudo num banco e
 
 | Sistema | O que faz | Tecnologia |
 | --- | --- | --- |
-| [`analise_faturamento`](analise_faturamento) | Lê os XMLs das NF-e (e cancelamentos, inutilizações, cartas de correção, pedidos em PDF, DANFEs da filial), monta o banco e mostra faturamento, vendas, regiões, CFOPs, saúde dos dados, separação, o fluxo "Faturar", vendedores, previsão do mês, devoluções e o financeiro (atrasos, protestos e cobrança do dia) | Python, pandas, SQLite, Streamlit, Plotly |
+| [`analise_faturamento`](analise_faturamento) | Lê os XMLs das NF-e (e cancelamentos, inutilizações, cartas de correção, pedidos em PDF, DANFEs da filial), monta o banco e mostra faturamento, vendas, regiões, CFOPs, saúde dos dados, separação, o fluxo "Faturar", liberação de pedidos, consulta de pedido, produtos (marca, tipo, curva ABC), canceladas, vendedores, previsão do mês, devoluções (inclusive as notas emitidas pelo cliente), o financeiro (atrasos, protestos, cobrança do dia, arquivos CNAB), qualidade de clientes e a **Central de Análises** (filtro cruzado numa tela só) | Python, pandas, SQLite, Streamlit, Plotly |
 | [`frete_analytics`](frete_analytics) | Cotações de frete (monta a mensagem, registra respostas, cobra quem não respondeu), análise das cotações, atualização da planilha de fretes, romaneios, saídas do dia, canhotos, agendamentos e ocorrências | Python, pandas, SQLite, Streamlit, openpyxl, python-docx |
-| [`portal`](portal) | Porta de entrada única: login, perfis e permissões por página, registro de acesso assinado (não dá para apagar uma linha sem perceber), 2 etapas (TOTP) e o **mapa 3D do estoque** | Flask, waitress, three.js |
-| [`renomeador_notas`](renomeador_notas) | Vigia a pasta de downloads e renomeia/organiza DANFE, XML, boleto, CC-e e pedidos (identifica pelo conteúdo, não pelo nome) | Python, watchdog, PyMuPDF |
+| [`portal`](portal) | Porta de entrada única: login, perfis e permissões por página, registro de acesso assinado (não dá para apagar uma linha sem perceber), 2 etapas (TOTP), tela inicial "centro de comando", tema escolhido por pessoa (vale no portal e nos painéis), menu de módulos no topo e o **mapa 3D do estoque** (entrada por caixas) | Flask, waitress, three.js |
+| [`renomeador_notas`](renomeador_notas) | Vigia a pasta de downloads e renomeia/organiza DANFE, XML, boleto, CC-e e pedidos (identifica pelo conteúdo, não pelo nome); separa PDFs de DANFEs e de boletos impressos em lote, um por nota | Python, watchdog, PyMuPDF |
 
 Na empresa os quatro rodam num computador do faturamento e são abertos pela rede em `https://<servidor>/`:
 o Caddy (HTTPS) pergunta ao portal se a pessoa pode abrir cada página antes de deixar chegar aos painéis.
@@ -165,7 +165,7 @@ cd analise_faturamento && ../.venv/Scripts/python -m pytest -q    # idem em fret
 python demo/conferir_telas.py                                         # abre todas as páginas dos painéis sem navegador
 ```
 
-497 testes (264 + 140 + 66 + 27) passando, com dados sintéticos; `demo/conferir_telas.py` abre as 27 páginas
+681 testes (383 + 151 + 90 + 57) passando, com dados sintéticos; `demo/conferir_telas.py` abre as 33 páginas
 dos dois painéis com os dados da demonstração e acusa qualquer erro.
 
 ## Publicar online de graça

@@ -61,7 +61,8 @@ def arquivos_do_romaneio(caminho, chave):
 from utils.portal import usuario  # noqa: E402
 
 st.set_page_config(page_title="Romaneio de entrega", page_icon="📦", layout="wide")
-st.title("Romaneio de entrega")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Romaneio de entrega")
 st.caption(
     "Escolha a transportadora e as notas: o sistema monta o romaneio no mesmo modelo do Word e guarda quais "
     "NFs foram nele. Uma NF só entra em um romaneio; para mudar, cancele e gere outro. O arquivo nunca é "
@@ -108,7 +109,7 @@ if _imp:
         st.warning(f"A atualização não terminou: {_imp.get('mensagem') or _imp['situacao']}")
 
 with atualizador.conectar_faturamento() as cf, romaneio.conectar() as cc:
-    _planilha, _ = config.planilha_fretes()
+    _planilha, _ = config.planilha_fretes(para_ler=True)
     livres = romaneio.notas_disponiveis(
         cf, cc, desde, ate,
         _mapa_nomes(str(_planilha) if _planilha else None, _planilha.stat().st_mtime if _planilha else None))
@@ -129,7 +130,7 @@ else:
         notas["RASTREIO"] = [ja.get(int(n), "") for n in notas["NF"]]
         voltar = [int(n) for n in notas["NF"] if int(n) in manuais]
         if voltar and pode_gerar(transp):
-            with st.expander("Passou para Correios por engano? Voltar para NOSSO CARRO"):
+            with st.expander("Passou para Correios por engano? Voltar para NOSSO CARRO", key="exp_rom_voltar_nc", on_change="rerun"):
                 v = st.selectbox("NF", [None] + voltar, key="rom_correio_voltar")
                 if v and st.button("Voltar para NOSSO CARRO"):
                     with romaneio.conectar() as cc:
@@ -166,7 +167,7 @@ else:
                 "🔎", help="Pedido achado pelos itens (valor da NF diferente do pedido): confira"),
         },
     )
-    # 01/12 (usuário: NF 281531 da Kronos ia no nosso carro e não aparecia lá): a NF vai por outro transporte
+    # 01/12 (usuário: NF 281170 da Kronos ia no nosso carro e não aparecia lá): a NF vai por outro transporte
     if pode_gerar(transp) and not notas.empty:
         with st.expander("A NF vai por outro transporte? Passar para outra lista (ex.: da Kronos para o Nosso Carro)"):
             st.caption("Só muda em qual romaneio a NF aparece. A NF e a planilha de fretes continuam com a "
@@ -187,21 +188,21 @@ else:
             trocadas = romaneio.transporte_trocado(cc)
         aqui = [int(n) for n in notas["NF"] if trocadas.get(int(n)) == transp]
         if aqui:
-            with st.expander(f"Passadas para {transp} à mão ({len(aqui)}): voltar para o transporte do XML"):
+            with st.expander(f"Passadas para {transp} à mão ({len(aqui)}): voltar para o transporte do XML", key="exp_rom_trocadas", on_change="rerun"):
                 volta = st.selectbox("NF", [None] + aqui, key=f"rom_trocar_volta_{transp}")
                 if volta and st.button("Voltar para o transporte do XML", key=f"rom_trocar_volta_btn_{transp}"):
                     with romaneio.conectar() as cc:
                         romaneio.desfazer_troca_de_transporte(cc, volta)
                     st.rerun()
     if transp == romaneio.NOSSO_CARRO and pode_gerar(transp):
-        with st.expander("Cliente retira aqui? Tirar a NF da lista (não vai em romaneio)"):
+        with st.expander("Cliente retira aqui? Tirar a NF da lista (não vai em romaneio)", key="exp_rom_retira", on_change="rerun"):
             retirar = st.multiselect("NFs retiradas aqui", list(notas["NF"]), key="rom_retirar",
                                      format_func=lambda n: f"{n} · {notas.set_index('NF').loc[n, 'DESTINATARIO']}")
             if st.button("Marcar como retirada", disabled=not retirar):
                 with romaneio.conectar() as cc:
                     romaneio.marcar_retirada(cc, retirar)
                 st.rerun()
-        with st.expander("Vai pelos Correios? Passar a NF para CORREIOS"):
+        with st.expander("Vai pelos Correios? Passar a NF para CORREIOS", key="exp_rom_correios", on_change="rerun"):
             st.caption("Para NF sem transportadora no XML que vai pelos Correios: ela sai daqui e aparece na "
                        "opção CORREIOS, com o campo de rastreio.")
             correio = st.multiselect("NFs que vão pelos Correios", list(notas["NF"]), key="rom_correio",
@@ -246,7 +247,7 @@ else:
         motorista = "" if motorista_id is None else motoristas.set_index("id").loc[motorista_id, "nome"]
         st.caption("Veículo ou motorista novo? Cadastre em \"Veículos e motoristas\", no fim da página.")
     else:
-        with st.expander("Placa, motorista e CPF (opcional)"):
+        with st.expander("Placa, motorista e CPF (opcional)", key="exp_rom_placa", on_change="rerun"):
             st.caption("Dados pessoais do motorista da transportadora: vão só no documento e NÃO ficam guardados "
                        "no sistema. Em branco, o romaneio sai com a linha para preencher à mão.")
             m1, m2, m3 = st.columns(3)
@@ -338,7 +339,7 @@ else:
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            help="Todos os romaneios (inclusive cancelados) e as notas de cada um.")
     # 25/11: baixar (PDF ou .docx) e imprimir qualquer romaneio da lista, de qualquer PC
-    with st.expander("Baixar ou imprimir um romaneio (PDF)", expanded=True):
+    with st.expander("Baixar ou imprimir um romaneio (PDF)", expanded=True, key="exp_rom_baixar", on_change="rerun"):
         opcoes = list(ativos["id"]) or list(lista["id"])
         rid_arq = st.selectbox("Romaneio", opcoes, key="rom_arq", index=None, placeholder="escolha o romaneio",
                                format_func=lambda i: f"nº {i} · {lista.set_index('id').loc[i, 'transportadora']} · "
@@ -347,7 +348,7 @@ else:
         if rid_arq is not None:
             arquivos_do_romaneio(caminhos[int(rid_arq)], f"rom_arq_{rid_arq}")
     if (TUDO or LOGISTICA) and not ativos.empty:
-        with st.expander("Notas não entregues (a carga voltou): liberar para o próximo romaneio"):
+        with st.expander("Notas não entregues (a carga voltou): liberar para o próximo romaneio", key="exp_rom_nao_entregues", on_change="rerun"):
             st.caption("O romaneio continua valendo para as outras notas. As marcadas aparecem de novo na "
                        "lista do Novo romaneio.")
             rid_ne = st.selectbox("Romaneio ", list(ativos["id"]), key="rom_ne",
@@ -464,7 +465,7 @@ else:
                         st.rerun()
                     except Exception as erro:
                         st.error(f"Não tirado: {type(erro).__name__}: {erro}")
-        with st.expander("Cancelar um romaneio (as NFs voltam a ficar livres; o arquivo não é apagado)"):
+        with st.expander("Cancelar um romaneio (as NFs voltam a ficar livres; o arquivo não é apagado)", key="exp_rom_cancelar", on_change="rerun"):
             rid = st.selectbox("Romaneio", list(ativos["id"]),
                                format_func=lambda i: f"nº {i} · {ativos.set_index('id').loc[i, 'transportadora']} "
                                                      f"· {ativos.set_index('id').loc[i, 'dia']}")

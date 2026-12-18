@@ -55,7 +55,7 @@ def test_exporta_separacao_e_romaneios(banco, tmp_path):
         with exl.conectar_frete(frete) as cf:
             dados = exl.planilha_completa(conn, cf)
     wb = load_workbook(io.BytesIO(dados))
-    assert wb.sheetnames == ["Sobre", "Separação - pedidos", "Separação - anotações", "Separação - caixas",
+    assert wb.sheetnames == ["Sobre", "Liberações", "Separação - pedidos", "Separação - anotações", "Separação - caixas",
                              "Romaneios", "Romaneios - notas"]
     ws = wb["Separação - pedidos"]
     assert ws["A1"].value == "Pedido" and ws.freeze_panes == "A2"

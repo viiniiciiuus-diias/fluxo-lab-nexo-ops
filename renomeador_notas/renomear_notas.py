@@ -11,6 +11,9 @@ from pathlib import Path
 # Portfólio: as pastas da rede da empresa viraram pastas locais em demo_dados/rede (DEMO_REDE troca o lugar).
 REDE_DEMO = os.environ.get("DEMO_REDE") or str(Path(__file__).resolve().parents[1] / "demo_dados" / "rede")
 
+import lote_boleto
+import lote_danfe
+
 # ============================================================
 # CONFIGURAÇÃO
 # ============================================================
@@ -56,6 +59,24 @@ DESTINOS = _Destinos()
 # True  = só registra no log o que faria (não copia nem move nada).
 # False = executa as cópias/movimentações de verdade.
 DRY_RUN = False
+
+# Lote de DANFEs (várias notas num PDF só, 10/12/2026).
+# True  = só registra no log a prévia (páginas -> NF -> nome); o PDF fica como está.
+# False = separa de verdade (ligado em 10/12 com o OK do usuário, depois do ensaio
+# com o lote real 281633/281634).
+DRY_RUN_LOTE = False
+
+# Subpasta de C:\TEMP (o monitor não olha subpastas) onde o PDF do lote
+# original fica guardado depois de separado, e o registro dos lotes por hash.
+PASTA_LOTES = os.path.join(PASTA, "LOTES DANFE")
+REGISTRO_LOTES = os.path.join(PASTA_LOTES, "lotes_danfe.csv")
+
+# Lote de boletos (várias notas num PDF só, 10/12/2026): mesma ideia da DANFE.
+# True = só a prévia no log; False = separa de verdade (ligado em 10/12 com o OK do
+# usuário, depois do ensaio com o lote real 281640/281642).
+DRY_RUN_LOTE_BOLETO = False
+PASTA_LOTES_BOLETO = os.path.join(PASTA, "LOTES BOLETO")
+REGISTRO_LOTES_BOLETO = os.path.join(PASTA_LOTES_BOLETO, "lotes_boleto.csv")
 
 # CNPJs emitentes (Nexo Ops).
 CNPJ_MATRIZ = "11.444.777/0001-61"   # fica em PASTA + cópia em TEMP BKP
@@ -453,6 +474,11 @@ def processar_pdf(caminho):
     if arquivo_ja_processado(nome_original):
         return
 
+    # Lote já guardado (o monitor não olha subpastas, mas um evento de
+    # "movido" pode apontar para lá).
+    if dentro_da_pasta_de_lotes(caminho):
+        return
+
     if not arquivo_estavel(caminho):
         log(f"Arquivo ainda em gravação ou inacessível: {nome_original}")
         return
@@ -514,6 +540,10 @@ def processar_pdf(caminho):
             log(f"NF não identificada no boleto: {nome_original}")
             return
 
+        # LOTE DE BOLETOS (várias notas no mesmo PDF, 10/12)
+        if paginas > 1 and processar_lote_boleto(caminho, nome_original):
+            return
+
         novo_nome = f"{razao} NF {nf} {paginas}B.pdf"
 
         destino = os.path.join(PASTA, novo_nome)
@@ -538,6 +568,10 @@ def processar_pdf(caminho):
         )
         return
 
+    # LOTE DE DANFEs (várias notas no mesmo PDF, 10/12)
+    if paginas > 1 and processar_lote_danfe(caminho, nome_original):
+        return
+
     # DANFE
     nf = extrair_nf_danfe(texto)
 
@@ -553,23 +587,13 @@ def processar_pdf(caminho):
             f"será renomeado como modelo 1, sem copiar nem mover"
         )
 
-    modelo2 = emitente == CNPJ_FILIAL
-
-    if not modelo2 and eh_modelo2_lista(texto):
+    if emitente != CNPJ_FILIAL and eh_modelo2_lista(texto):
         log(
             f"AVISO: {nome_original} é de destinatário da lista antiga, mas foi "
             f"emitida pela matriz ({CNPJ_MATRIZ}): fica na pasta + cópia em TEMP BKP"
         )
 
-    if modelo2:
-
-        nf_sem_zero = str(int(nf))
-        novo_nome = f"NF {nf_sem_zero}.pdf"
-
-    else:
-
-        nf_formatada = nf.zfill(9)
-        novo_nome = f"NF {nf_formatada}.pdf"
+    novo_nome = nome_danfe(nf, emitente)
 
     destino = os.path.join(PASTA, novo_nome)
 
@@ -580,21 +604,391 @@ def processar_pdf(caminho):
     os.rename(caminho, destino)
     log(f"PDF -> {novo_nome}")
 
-    if modelo2:
+    enviar_danfe(destino, novo_nome, emitente)
 
+
+def nome_danfe(nf, emitente):
+    """NF 000281234.pdf (matriz e outros) ou NF 29929.pdf (filial, modelo 2)."""
+
+    if emitente == CNPJ_FILIAL:
+        return f"NF {int(nf)}.pdf"
+
+    return f"NF {nf.zfill(9)}.pdf"
+
+
+def destino_danfe(emitente):
+    """(chave em DESTINOS, mover?, rótulo) ou None = fica só em C:\\TEMP."""
+
+    if emitente == CNPJ_FILIAL:
         # Modelo 2: move para NOTAS FITORA.
-        transferir(
-            destino, DESTINOS["NOTAS_FITORA"], novo_nome,
-            mover=True, rotulo="NF modelo 2"
-        )
+        return "NOTAS_FITORA", True, "NF modelo 2"
 
-    elif emitente == CNPJ_MATRIZ:
-
+    if emitente == CNPJ_MATRIZ:
         # Matriz: copia para TEMP BKP; o original permanece na pasta.
-        transferir(
-            destino, DESTINOS["TEMP_BKP"], novo_nome,
-            mover=False, rotulo="NF modelo 1"
+        return "TEMP_BKP", False, "NF modelo 1"
+
+    return None
+
+
+def enviar_danfe(caminho, novo_nome, emitente):
+
+    regra = destino_danfe(emitente)
+
+    if regra:
+        chave, mover, rotulo = regra
+        transferir(caminho, DESTINOS[chave], novo_nome, mover=mover, rotulo=rotulo)
+
+
+# ============================================================
+# LOTE DE DANFEs (10/12/2026)
+# ============================================================
+# O Protheus salva um lote de DANFEs num PDF só. Aqui ele vira um PDF por
+# nota, com o mesmo nome e destino de uma DANFE salva sozinha. O PDF do lote
+# não é apagado: vai para C:\TEMP\LOTES DANFE. O hash do arquivo fica em
+# lotes_danfe.csv, para o mesmo lote não ser separado duas vezes.
+
+def dentro_da_pasta_de_lotes(caminho):
+    arquivo = os.path.normcase(os.path.abspath(caminho))
+    for pasta_lotes in (PASTA_LOTES, PASTA_LOTES_BOLETO):
+        pasta = os.path.normcase(os.path.abspath(pasta_lotes))
+        if arquivo.startswith(pasta + os.sep):
+            return True
+    return False
+
+
+def lotes_registrados(arquivo_registro=None):
+    """{hash: linha do registro} dos lotes já separados."""
+
+    registro = {}
+
+    try:
+        with open(arquivo_registro or REGISTRO_LOTES, encoding="utf-8") as f:
+            for linha in f:
+                partes = linha.rstrip("\n").split(";")
+                if len(partes) >= 2 and len(partes[1]) == 64:
+                    registro[partes[1]] = linha.strip()
+    except FileNotFoundError:
+        pass
+
+    return registro
+
+
+def registrar_lote(hash_lote, nome_original, guardado_como, nfs, arquivo_registro=None):
+
+    arquivo_registro = arquivo_registro or REGISTRO_LOTES
+    novo = not os.path.exists(arquivo_registro)
+
+    with open(arquivo_registro, "a", encoding="utf-8") as f:
+        if novo:
+            f.write("data;sha256;nome_original;guardado_como;nfs\n")
+        f.write(
+            f"{datetime.now():%d/%m/%Y %H:%M:%S};{hash_lote};{nome_original};"
+            f"{guardado_como};{' '.join(nfs)}\n"
         )
+
+
+def nome_livre(pasta, nome):
+    """nome, ou 'nome (2)', 'nome (3)'... se já existir: nunca sobrescreve."""
+
+    base, ext = os.path.splitext(nome)
+    candidato, n = nome, 1
+
+    while os.path.exists(os.path.join(pasta, candidato)):
+        n += 1
+        candidato = f"{base} ({n}){ext}"
+
+    return candidato
+
+
+def guardar_lote(caminho, rotulo, pasta_lotes=None):
+    """Move o PDF do lote para LOTES DANFE / LOTES BOLETO (não apaga).
+    Devolve o nome novo."""
+
+    pasta_lotes = pasta_lotes or PASTA_LOTES
+    os.makedirs(pasta_lotes, exist_ok=True)
+    nome = nome_livre(
+        pasta_lotes,
+        f"{rotulo} {datetime.now():%Y-%m-%d %H%M%S} {os.path.basename(caminho)}"
+    )
+    shutil.move(caminho, os.path.join(pasta_lotes, nome))
+    return nome
+
+
+def previa_lote(analise):
+    """Linhas 'páginas -> NF -> nome e destino' para o log e para o ensaio."""
+
+    linhas = []
+
+    for g in analise["grupos"]:
+        nome = nome_danfe(g["nf"], g["emitente"])
+        regra = destino_danfe(g["emitente"])
+        if regra is None:
+            onde = f"só C:\\TEMP (emitente não reconhecido: {g['emitente']})"
+        elif regra[1]:
+            onde = "movida para NOTAS FITORA"
+        else:
+            onde = "fica em C:\\TEMP + cópia em TEMP BKP"
+        existe = " [JÁ EXISTE em C:\\TEMP: não será gravada]" if os.path.exists(
+            os.path.join(PASTA, nome)) else ""
+        linhas.append(
+            f"páginas {lote_danfe.faixa(g['paginas'])} -> NF {g['nf']} -> {nome} ({onde}){existe}"
+        )
+
+    return linhas
+
+
+def processar_lote_danfe(caminho, nome_original):
+    """Separa um PDF com DANFEs de mais de uma nota.
+
+    Devolve False quando o PDF tem uma nota só (segue o caminho normal da
+    DANFE) e True quando tratou o arquivo como lote (separado, prévia, repetido
+    ou recusado por problema)."""
+
+    try:
+        analise = lote_danfe.analisar(lote_danfe.ler_paginas(caminho))
+    except Exception as erro:
+        log(f"ERRO ao ler as páginas de {nome_original}: {erro}")
+        return False
+
+    grupos = analise["grupos"]
+    nfs_distintas = {int(g["nf"]) for g in grupos}
+
+    if len(nfs_distintas) < 2:
+        # Uma DANFE de várias folhas (ou sem número legível): caminho normal,
+        # como sempre foi (vale o número da 1ª página).
+        return False
+
+    hash_lote = lote_danfe.hash_arquivo(caminho)
+    log(
+        f"LOTE DE DANFE: {nome_original} ({sum(len(g['paginas']) for g in grupos)} "
+        f"páginas com número, {len(grupos)} notas) sha256 {hash_lote[:12]}"
+    )
+
+    if analise["problemas"]:
+        for problema in analise["problemas"]:
+            log(f"LOTE DE DANFE: PROBLEMA: {problema}")
+        log(
+            f"LOTE DE DANFE: {nome_original} NÃO foi separado e ficou como está "
+            f"(salve essas notas uma a uma ou mande o PDF para conferência)"
+        )
+        return True
+
+    anterior = lotes_registrados().get(hash_lote)
+
+    for linha in previa_lote(analise):
+        log(f"LOTE DE DANFE:   {linha}")
+
+    if anterior:
+        log(f"LOTE DE DANFE: este mesmo arquivo já foi separado ({anterior.split(';')[0]})")
+        if DRY_RUN or DRY_RUN_LOTE:
+            log(f"[TESTE] LOTE DE DANFE: {nome_original} seria guardado em LOTES DANFE como repetido")
+            return True
+        try:
+            nome = guardar_lote(caminho, "REPETIDO")
+            log(f"LOTE DE DANFE: repetido guardado em {PASTA_LOTES}\\{nome} (nada separado)")
+        except Exception as erro:
+            log(f"ERRO ao guardar o lote repetido {nome_original}: {erro}")
+        return True
+
+    if DRY_RUN or DRY_RUN_LOTE:
+        log(f"[TESTE] LOTE DE DANFE: nada gravado; {nome_original} ficou como está")
+        return True
+
+    falhas = 0
+    nfs = []
+
+    for g in grupos:
+        novo_nome = nome_danfe(g["nf"], g["emitente"])
+        destino = os.path.join(PASTA, novo_nome)
+        nfs.append(g["nf"])
+
+        if os.path.exists(destino):
+            log(f"LOTE DE DANFE: já existe {novo_nome}: esta nota do lote não foi gravada")
+            continue
+
+        # ".parte" não é .pdf: o monitor ignora até o arquivo estar completo.
+        temporario = destino + ".parte"
+
+        try:
+            lote_danfe.gravar_parte(caminho, g["paginas"], temporario)
+            os.rename(temporario, destino)
+        except Exception as erro:
+            falhas += 1
+            log(f"ERRO LOTE DE DANFE: falha ao gravar {novo_nome}: {erro}")
+            try:
+                if os.path.exists(temporario):
+                    os.remove(temporario)
+            except Exception:
+                pass
+            continue
+
+        log(f"LOTE DE DANFE: páginas {lote_danfe.faixa(g['paginas'])} -> {novo_nome}")
+        enviar_danfe(destino, novo_nome, g["emitente"])
+
+    if falhas:
+        # O lote fica em C:\TEMP: na próxima varredura tenta de novo, e as
+        # notas já gravadas são puladas ("já existe").
+        log(
+            f"ERRO LOTE DE DANFE: {falhas} nota(s) de {nome_original} não foram "
+            f"gravadas; o lote ficou em C:\\TEMP para nova tentativa"
+        )
+        return True
+
+    try:
+        guardado = guardar_lote(caminho, "LOTE")
+        registrar_lote(hash_lote, nome_original, guardado, nfs)
+        log(f"LOTE DE DANFE: concluído; original guardado em {PASTA_LOTES}\\{guardado}")
+    except Exception as erro:
+        log(f"ERRO ao guardar/registrar o lote {nome_original}: {erro}")
+
+    return True
+
+
+# ============================================================
+# LOTE DE BOLETOS (10/12/2026)
+# ============================================================
+# Os boletos do dia impressos de uma vez saem num PDF só. Aqui ele vira um PDF
+# por nota, com o mesmo nome e destino do boleto salvo sozinho
+# ("<RAZÃO> NF <n> <parcelas>B.pdf" em CONTAS A RECEBER\BOLETOS). O PDF do lote
+# não é apagado: vai para C:\TEMP\LOTES BOLETO (dá para reimprimir dele).
+
+def nome_boleto(razao, nf, paginas):
+    return f"{razao} NF {nf} {paginas}B.pdf"
+
+
+def analisar_lote_boleto(textos):
+    return lote_boleto.analisar(
+        textos, extrair_nf_boleto, extrair_razao_boleto, eh_boleto
+    )
+
+
+def previa_lote_boleto(analise):
+    """Linhas 'páginas -> NF (parcelas) -> nome' para o log e para o ensaio."""
+
+    linhas = []
+
+    for g in analise["grupos"]:
+        nome = nome_boleto(g["razao"], g["nf"], len(g["paginas"]))
+        if os.path.exists(os.path.join(DESTINOS["BOLETOS"], nome)):
+            aviso = " [JÁ EXISTE na pasta BOLETOS: não será gravado]"
+        elif os.path.exists(os.path.join(PASTA, nome)):
+            aviso = " [já existe em C:\\TEMP: só será levado para BOLETOS]"
+        else:
+            aviso = ""
+        linhas.append(
+            f"páginas {lote_danfe.faixa(g['paginas'])} -> NF {g['nf']} (parcelas "
+            f"{lote_boleto.parcelas_texto(g['parcelas'])}) -> {nome}{aviso}"
+        )
+
+    return linhas
+
+
+def processar_lote_boleto(caminho, nome_original):
+    """Separa um PDF com boletos de mais de uma nota.
+
+    Devolve False quando o PDF é o boleto de uma nota só (segue o caminho
+    normal) e True quando tratou o arquivo como lote (separado, prévia,
+    repetido ou recusado por problema)."""
+
+    try:
+        analise = analisar_lote_boleto(lote_danfe.ler_paginas(caminho))
+    except Exception as erro:
+        log(f"ERRO ao ler as páginas de {nome_original}: {erro}")
+        return False
+
+    grupos = analise["grupos"]
+
+    if len({int(g["nf"]) for g in grupos}) < 2:
+        return False
+
+    hash_lote = lote_danfe.hash_arquivo(caminho)
+    log(
+        f"LOTE DE BOLETOS: {nome_original} ({len(grupos)} notas) "
+        f"sha256 {hash_lote[:12]}"
+    )
+
+    if analise["problemas"]:
+        for problema in analise["problemas"]:
+            log(f"LOTE DE BOLETOS: PROBLEMA: {problema}")
+        log(
+            f"LOTE DE BOLETOS: {nome_original} NÃO foi separado e ficou como está "
+            f"(salve esses boletos um a um ou mande o PDF para conferência)"
+        )
+        return True
+
+    for linha in previa_lote_boleto(analise):
+        log(f"LOTE DE BOLETOS:   {linha}")
+
+    anterior = lotes_registrados(REGISTRO_LOTES_BOLETO).get(hash_lote)
+
+    if anterior:
+        log(f"LOTE DE BOLETOS: este mesmo arquivo já foi separado ({anterior.split(';')[0]})")
+        if DRY_RUN or DRY_RUN_LOTE_BOLETO:
+            log(f"[TESTE] LOTE DE BOLETOS: {nome_original} seria guardado em LOTES BOLETO como repetido")
+            return True
+        try:
+            nome = guardar_lote(caminho, "REPETIDO", PASTA_LOTES_BOLETO)
+            log(f"LOTE DE BOLETOS: repetido guardado em {PASTA_LOTES_BOLETO}\\{nome} (nada separado)")
+        except Exception as erro:
+            log(f"ERRO ao guardar o lote repetido {nome_original}: {erro}")
+        return True
+
+    if DRY_RUN or DRY_RUN_LOTE_BOLETO:
+        log(f"[TESTE] LOTE DE BOLETOS: nada gravado; {nome_original} ficou como está")
+        return True
+
+    falhas = 0
+    nfs = []
+
+    for g in grupos:
+        novo_nome = nome_boleto(g["razao"], g["nf"], len(g["paginas"]))
+        local = os.path.join(PASTA, novo_nome)
+        nfs.append(g["nf"])
+
+        if os.path.exists(os.path.join(DESTINOS["BOLETOS"], novo_nome)):
+            log(f"LOTE DE BOLETOS: já existe {novo_nome} na pasta BOLETOS: esta nota do lote não foi gravada")
+            continue
+
+        if not os.path.exists(local):
+            # ".parte" não é .pdf: o monitor ignora até o arquivo estar completo.
+            temporario = local + ".parte"
+            try:
+                lote_danfe.gravar_parte(caminho, g["paginas"], temporario)
+                os.rename(temporario, local)
+            except Exception as erro:
+                falhas += 1
+                log(f"ERRO LOTE DE BOLETOS: falha ao gravar {novo_nome}: {erro}")
+                try:
+                    if os.path.exists(temporario):
+                        os.remove(temporario)
+                except Exception:
+                    pass
+                continue
+
+            registrar_boleto(g["razao"], g["nf"], len(g["paginas"]))
+            log(f"LOTE DE BOLETOS: páginas {lote_danfe.faixa(g['paginas'])} -> {novo_nome}")
+        else:
+            # Ficou em C:\TEMP numa tentativa anterior (rede fora): só leva.
+            log(f"LOTE DE BOLETOS: {novo_nome} já estava em C:\\TEMP: levando para BOLETOS")
+
+        if not transferir(local, DESTINOS["BOLETOS"], novo_nome, mover=True, rotulo="BOLETO"):
+            falhas += 1
+
+    if falhas:
+        log(
+            f"ERRO LOTE DE BOLETOS: {falhas} boleto(s) de {nome_original} não chegaram "
+            f"à pasta BOLETOS; o lote ficou em C:\\TEMP para nova tentativa"
+        )
+        return True
+
+    try:
+        guardado = guardar_lote(caminho, "LOTE", PASTA_LOTES_BOLETO)
+        registrar_lote(hash_lote, nome_original, guardado, nfs, REGISTRO_LOTES_BOLETO)
+        log(f"LOTE DE BOLETOS: concluído; original guardado em {PASTA_LOTES_BOLETO}\\{guardado}")
+    except Exception as erro:
+        log(f"ERRO ao guardar/registrar o lote {nome_original}: {erro}")
+
+    return True
 
 
 # ============================================================

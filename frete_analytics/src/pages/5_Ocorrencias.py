@@ -20,7 +20,8 @@ from utils.acesso import esta_maquina  # noqa: E402
 from utils.formato import brl, tabela  # noqa: E402
 
 st.set_page_config(page_title="Ocorrências", page_icon="⚠️", layout="wide")
-st.title("Ocorrências com transportadoras")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Ocorrências", "Atrasos, avarias e extravios com as transportadoras")
 st.caption(
     "Atraso, extravio, avaria... Registre o problema e vá anotando cada contato, resposta e a solução: "
     "fica tudo no histórico da ocorrência. Nada é apagado (registro feito por engano vira \"anulada\")."
@@ -57,7 +58,7 @@ def dados_da_nf(nf):
 
 
 # ------------------------------------------------------------------ registrar
-with st.expander("Registrar ocorrência", expanded=False):   # 17/11: abre fechado
+with st.expander("Registrar ocorrência", expanded=False, key="exp_oc_registrar", on_change="rerun"):   # 17/11: abre fechado
     c1, c2 = st.columns([1, 1])
     nf = c1.number_input("NF (opcional)", min_value=0, step=1, value=0, format="%d",
                          help="Com a NF, a tela mostra cliente e transportadora do XML/CC-e.")

@@ -164,7 +164,7 @@ def init_db(db_path=None):
 # Cada versão só ACRESCENTA colunas/tabelas: nada é apagado nem recriado.
 # Antes de migrar um banco que já tem notas, uma cópia vai para data/backups.
 
-SCHEMA_VERSAO = 17
+SCHEMA_VERSAO = 18
 
 MIGRACAO_1 = """
 ALTER TABLE notas ADD COLUMN cstat TEXT;
@@ -582,10 +582,30 @@ CREATE TABLE IF NOT EXISTS duplicatas (
 CREATE INDEX IF NOT EXISTS idx_duplicatas_nota ON duplicatas (nota_id)
 """
 
+
+MIGRACAO_18 = """
+-- 09/12 (usuario: pagina Produtos, analise por marca e tipo): codigo do produto no Protheus (<cProd>, ex. PA29PROT.0004 =
+-- grupo 29 + marca CHEF) e codigo de barras (<cEAN>) de cada item. Notas antigas: scripts.completar_pagamento rele o XML.
+ALTER TABLE itens ADD COLUMN codigo TEXT;
+ALTER TABLE itens ADD COLUMN ean TEXT;
+CREATE INDEX IF NOT EXISTS idx_itens_codigo ON itens (codigo);
+-- Nomes dos grupos (29 = Whey) e das marcas (PROT = Proteon), corrigidos pelo usuario na pagina Produtos.
+-- Nada e apagado: cada correcao e uma linha nova e vale a ultima de cada (tipo, chave).
+CREATE TABLE IF NOT EXISTS produtos_nomes (
+    id INTEGER PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    chave TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    alterado_em TEXT NOT NULL,
+    alterado_por TEXT NOT NULL DEFAULT ''
+)
+"""
+
 MIGRACOES = {1: MIGRACAO_1, 2: MIGRACAO_2, 3: MIGRACAO_3, 4: MIGRACAO_4, 5: MIGRACAO_5,
              6: MIGRACAO_6, 7: MIGRACAO_7, 8: MIGRACAO_8, 9: MIGRACAO_9, 10: MIGRACAO_10,
              11: MIGRACAO_11, 12: MIGRACAO_12, 13: MIGRACAO_13, 14: MIGRACAO_14,
-             15: MIGRACAO_15, 16: MIGRACAO_16, 17: MIGRACAO_17}
+             15: MIGRACAO_15, 16: MIGRACAO_16, 17: MIGRACAO_17,
+             18: MIGRACAO_18}
 
 
 def backup_banco(motivo, db_path=None):

@@ -88,6 +88,36 @@ def nf_dos_pedidos(conn):
     return {int(p): int(n) for p, n in zip(df["pedido"], df["nf"])}
 
 
+def nf_sem_efeito(conn, pedido):
+    """(nf, "cancelada" | "inutilizada") da NF que o Protheus mostrou para o pedido, quando ela não vale; senão None.
+    10/12 (usuário: pedido 900341, NF 281180 cancelada e sem entrega, voltou para a lista sem aviso).
+    10/12 (usuário: "os XMLs que estão como inutilizados também devem entrar, pois às vezes é um cancelamento e sai como
+    inutilização"): NF sem nota autorizada no banco e com o número dentro de uma inutilização da matriz (ex.: pedido
+    900267, NF 281190) também conta."""
+    nf = nf_dos_pedidos(conn).get(int(pedido))
+    if nf is None or not _tem(conn, "notas"):
+        return None
+    st = [s for (s,) in conn.execute("SELECT status FROM notas WHERE CAST(numero AS INTEGER) = ?", (nf,))]
+    if "AUTORIZADA" in st:
+        return None
+    if st and all(s == "CANCELADA" for s in st):
+        return nf, "cancelada"
+    if _tem(conn, "inutilizacoes") and conn.execute(
+            "SELECT 1 FROM inutilizacoes WHERE ? BETWEEN n_ini AND n_fin AND cnpj = ? LIMIT 1",
+            (nf, CNPJ_MATRIZ_INUT)).fetchone():
+        return nf, "inutilizada"
+    return None
+
+
+CNPJ_MATRIZ_INUT = "11444777000161"
+
+
+def nf_cancelada(conn, pedido):
+    """A NF do pedido no Protheus, se ela foi cancelada ou inutilizada (ver nf_sem_efeito); senão None."""
+    r = nf_sem_efeito(conn, pedido)
+    return r[0] if r else None
+
+
 def a_conferir(conn, ja_com_nf=(), agora=None, limite=LIMITE_POR_CICLO):
     """Pedidos da fila (últimos DIAS_CONFERIR dias, não ignorados nem encerrados) que ainda não têm NF
     nem pelo Protheus nem por `ja_com_nf` (vínculo do sistema), e que não foram lidos nos últimos

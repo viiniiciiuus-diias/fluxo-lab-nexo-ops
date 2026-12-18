@@ -1,38 +1,124 @@
 <!doctype html>
-<html lang="pt-BR" data-tema="{{ tema }}">
+<html lang="pt-BR" data-tema="{{ tema }}" data-destaque="{{ pref.destaque }}" data-efeitos="{{ 1 if pref.efeitos else 0 }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="{{ '#F4F7FA' if tema == 'claro' else '#0B1626' }}">
+<meta name="theme-color" content="{{ '#F4F7FA' if tema == 'claro' else '#0b0506' }}">
 <title>{% if homologacao %}[HOMOLOGAÇÃO] {% endif %}{% block titulo %}Portal{% endblock %} · Portal Nexo Ops</title>
 <link rel="stylesheet" href="/static/portal.css">
+{# 17/12: cores do tema da pessoa (gerado no servidor a partir da escolha dela; sem script) #}
+<link rel="stylesheet" href="/tema.css" id="tema-css">
 {% block cabeca %}{% endblock %}
 </head>
-<body{% if homologacao %} class="homologacao"{% endif %}>
+{% set classe_main %}{% block classe %}{% endblock %}{% endset %}{% set classe_main = classe_main|trim %}
+{# 17/12: com_lateral = telas com o menu do topo (o nome ficou do menu lateral de antes) #}
+{% set com_lateral = sessao and sessao.etapa == 'ok' and classe_main not in ('est', 'etq-pagina') %}
+<body class="{{ 'homologacao' if homologacao }}{{ ' com-lateral' if com_lateral }}">
 {% if homologacao %}<div class="faixa-homologacao" role="note"><b>HOMOLOGAÇÃO</b> – dados de teste. Nada aqui vale para a produção.</div>{% endif %}
 {% if sessao and sessao.etapa == 'ok' %}
 {% set atual = request.path %}
-{% macro item(href, texto) -%}
-<a href="{{ href }}"{% if atual == href or (href != '/' and atual.startswith(href)) %} class="ativo" aria-current="page"{% endif %}>{{ texto }}</a>
+{% macro icone(nome) -%}
+<svg class="icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{%- if nome == 'hoje' %}<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><rect x="7" y="12.5" width="4" height="4" rx=".6"/>
+{%- elif nome == 'pedidos' %}<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>
+{%- elif nome == 'fretes' %}<path d="M2.5 6.5h11v10h-11zM13.5 10h4l3.5 3.5v3h-7.5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>
+{%- elif nome == 'notas' %}<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 11.5h6M9 15h3"/>
+{%- elif nome == 'analises' %}<path d="M4 19.5h16M6.5 16l4-5 3 3 5-6.5"/><circle cx="18.5" cy="7.5" r="1.3"/>
+{%- elif nome == 'financeiro' %}<path d="M3.5 9.5 12 4.5l8.5 5M5 20h14M6.5 11.5v6M10 11.5v6M14 11.5v6M17.5 11.5v6"/>
+{%- elif nome == 'estoque' %}<path d="M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16.5h10"/>
+{%- elif nome == 'casa' %}<path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-5h4v5"/>
+{%- elif nome == 'admin' %}<path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6z"/><path d="m9 12 2 2 4-4"/>
+{%- else %}<path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/>
+{%- endif %}</svg>
 {%- endmacro %}
-<header class="topo">
-  <a class="marca" href="/" aria-label="Portal Nexo Ops, início"><img src="/static/logo-nexo-ops.svg" alt="Nexo Ops" width="107" height="32"></a>
-  <nav aria-label="Principal">
-    {{ item('/', 'Início') }}
+{# 17/12 (usuário: "recuperar o menu de antes, em cima, sem lateral permanente"): módulos no topo que abrem ao clicar e uma
+   segunda linha com as páginas do módulo atual. Mesma organização dos painéis (servidor/menu.py é a fonte; os painéis a
+   recebem em /interno/sessao). Sem script: <details name="modulos"> abre um módulo por vez (abrir outro fecha o anterior). #}
+{% set admin_links = [('/admin/usuarios', 'Usuários'), ('/admin/perfis', 'Perfis'), ('/admin/registro', 'Registro de acesso'), ('/admin/sessoes', 'Sessões')] %}
+{% set ns = namespace(grupo=None, admin=atual.startswith('/admin')) %}
+{% for m in menu_paginas or [] %}{% if m.itens | selectattr('url', 'equalto', atual) | list %}{% set ns.grupo = m %}{% endif %}{% endfor %}
+{% if com_lateral %}
+<header class="topo-app">
+<div class="topo-linha">
+  <a class="marca" href="/" aria-label="Portal Nexo Ops, início"><img src="/static/logo-nexo-ops.svg" alt="Nexo Ops" width="94" height="28"></a>
+  <nav class="modulos" aria-label="Principal">
+    <a class="mod-inicio{{ ' ativo' if atual == '/' }}" href="/"{% if atual == '/' %} aria-current="page"{% endif %}>{{ icone('casa') }}<span>Início</span></a>
+    {% for m in menu_paginas or [] %}
+    <details class="mod{{ ' ativo' if ns.grupo is not none and ns.grupo.grupo == m.grupo }}" name="modulos">
+      <summary title="{{ m.grupo }}">{{ icone(m.icone) }}<span>{{ m.grupo }}</span></summary>
+      <div class="mod-painel">
+        {% for i in m.itens %}<a class="{{ 'atual' if i.url == atual }}" href="{{ i.url }}"{% if i.url == atual %} aria-current="page"{% endif %}>{{ i.titulo }}</a>{% endfor %}
+      </div>
+    </details>
+    {% endfor %}
     {% if 'admin' in sessao.permissoes %}
-    {{ item('/admin/usuarios', 'Usuários') }}
-    {{ item('/admin/perfis', 'Perfis') }}
-    {{ item('/admin/registro', 'Registro de acesso') }}
-    {{ item('/admin/sessoes', 'Sessões') }}
+    <details class="mod{{ ' ativo' if ns.admin }}" name="modulos">
+      <summary title="Administração">{{ icone('admin') }}<span>Administração</span></summary>
+      <div class="mod-painel mod-painel-dir">
+        {% for href, texto in admin_links %}<a class="{{ 'atual' if atual.startswith(href) }}" href="{{ href }}"{% if atual.startswith(href) %} aria-current="page"{% endif %}>{{ texto }}</a>{% endfor %}
+        <a class="{{ 'atual' if atual == '/aparencia' }}" href="/aparencia">Aparência</a>
+      </div>
+    </details>
     {% endif %}
   </nav>
+  <div class="ferramentas">
+  {% if barra and barra.busca %}
+  <form class="busca" action="{{ barra.busca }}" method="get" role="search">
+    <label class="sr" for="busca-numero">Procurar pedido ou NF</label>
+    <input id="busca-numero" name="numero" inputmode="numeric" autocomplete="off" placeholder="Procurar pedido ou NF">
+  </form>
+  {# 17/12 (usuário: "a barra de pesquisa fica escondida com o zoom em 100%"): em tela menor a busca vira uma lupa que abre o campo #}
+  <details class="busca-menu caixa-topo" name="modulos">
+    <summary class="sino" title="Procurar pedido ou NF"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Procurar pedido ou NF</span></summary>
+    <form class="busca-painel mod-painel mod-painel-dir" action="{{ barra.busca }}" method="get" role="search">
+      <label for="busca-numero-2">Procurar pedido ou NF</label>
+      <input id="busca-numero-2" name="numero" inputmode="numeric" autocomplete="off" placeholder="Número do pedido ou da NF">
+      <button type="submit">Procurar</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if barra and barra.avisos is not none %}
+  {# 17/12 (usuário: avisos só quando clicar no sininho): a lista abre aqui, em qualquer tela #}
+  <details class="sino-menu caixa-topo" name="modulos">
+    <summary class="sino{{ ' critico' if barra.critico }}" title="Avisos{% if barra and barra.gerado %} (dados de {{ barra.gerado }}){% endif %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+      <span class="sr">Avisos:</span>{% if barra.avisos %}<b>{{ barra.avisos }}</b>{% else %}<span class="sr">nenhum</span>{% endif %}
+    </summary>
+    <div class="sino-painel mod-painel mod-painel-dir">
+      <p class="sino-titulo">Avisos{% if barra.gerado %} <small>dados de {{ barra.gerado }}</small>{% endif %}</p>
+      {% for a in barra.lista or [] %}
+      <a class="sino-item {{ a.nivel }}" href="{{ a.url }}"><b>{{ a.qtd }}</b><span>{{ a.titulo }}<small>{{ a.detalhe }}</small></span></a>
+      {% else %}
+      <p class="sino-vazio">Nenhum aviso agora.</p>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+  <a class="botao-tema{{ ' ativo' if atual == '/aparencia' }}" href="/aparencia" title="Cor e tema claro ou escuro"><span class="bola" aria-hidden="true"></span><span class="rotulo">Aparência</span></a>
+  <a class="quem-topo" href="/seguranca" title="{{ sessao.nome }} ({{ sessao.perfil }}): senha e verificação em 2 etapas"><span class="avatar" aria-hidden="true">{{ sessao.nome[:1]|upper }}</span><span class="sr">{{ sessao.nome }}</span></a>
+  <a class="sair" href="/sair">Sair</a>
+  </div>
+</div>
+{% if ns.grupo is not none or ns.admin %}
+<nav class="subnav" aria-label="Páginas de {{ ns.grupo.grupo if ns.grupo is not none else 'Administração' }}">
+  <span class="subnav-modulo">{{ ns.grupo.grupo if ns.grupo is not none else 'Administração' }}</span>
+  {% if ns.grupo is not none %}{% for i in ns.grupo.itens %}<a class="{{ 'atual' if i.url == atual }}" href="{{ i.url }}"{% if i.url == atual %} aria-current="page"{% endif %}>{{ i.titulo }}</a>{% endfor %}
+  {% else %}{% for href, texto in admin_links %}<a class="{{ 'atual' if atual.startswith(href) }}" href="{{ href }}"{% if atual.startswith(href) %} aria-current="page"{% endif %}>{{ texto }}</a>{% endfor %}{% endif %}
+</nav>
+{% endif %}
+</header>
+{% else %}
+<header class="topo">
+  <a class="marca" href="/" aria-label="Portal Nexo Ops, início"><img src="/static/logo-nexo-ops.svg" alt="Nexo Ops" width="107" height="32"></a>
+  <nav aria-label="Principal"><a href="/">Início</a></nav>
   <div class="quem">
     <a href="/seguranca" title="Senha e verificação em 2 etapas">{{ sessao.nome }} <small>{{ sessao.perfil }}</small></a>
     <a class="sair" href="/sair">Sair</a>
   </div>
 </header>
 {% endif %}
-<main class="{% block classe %}{% endblock %}">
+{% endif %}
+<main class="{{ classe_main }}">
 {% block corpo %}{% endblock %}
 </main>
 <footer>{% if homologacao %}Homologação: só neste computador, cópia dos bancos. Cada acesso fica registrado (na cópia).{% elif demo %}Demonstração com dados fictícios (portfólio). Cada acesso fica registrado, como no sistema real.{% else %}Conexão criptografada (HTTPS). Cada acesso fica registrado.{% endif %}

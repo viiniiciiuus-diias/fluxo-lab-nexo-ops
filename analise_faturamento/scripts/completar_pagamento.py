@@ -3,7 +3,8 @@
 - v2: forma de pagamento, parcelas e primeiro vencimento;
 - v5: CEP do destinatário e frete (CIF/FOB, volumes, espécie, pesos, CNPJ da
   transportadora);
-- v17: parcelas da cobrança (tabela duplicatas: nº, vencimento, valor).
+- v17: parcelas da cobrança (tabela duplicatas: nº, vencimento, valor);
+- v18: código do produto e EAN de cada item (página Produtos).
 Notas novas já chegam com esses campos; as antigas ficam vazias até este
 script reler o XML de cada uma. Só campos vazios são
 preenchidos (nada é sobrescrito). O arquivo de cada nota vem de
@@ -40,6 +41,9 @@ def completar(db_path=None, fontes=None):
         tem_dup = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'duplicatas'").fetchone()
         sem_dup = ("OR (n.qtd_parcelas > 0 AND NOT EXISTS (SELECT 1 FROM duplicatas x WHERE x.nota_id = n.id))"
                    if tem_dup else "")
+        # v18 (09/12): itens sem o código do produto
+        tem_cod = any(r[1] == "codigo" for r in conn.execute("PRAGMA table_info(itens)"))
+        sem_cod = ("OR EXISTS (SELECT 1 FROM itens x WHERE x.nota_id = n.id AND x.codigo IS NULL)" if tem_cod else "")
         pendentes = conn.execute(
             f"""
             SELECT n.chave_nfe,
@@ -48,7 +52,7 @@ def completar(db_path=None, fontes=None):
             FROM notas n
             WHERE n.qtd_parcelas IS NULL OR n.cep_dest IS NULL
                OR EXISTS (SELECT 1 FROM transportes t WHERE t.nota_id = n.id AND t.mod_frete IS NULL)
-               {sem_dup}
+               {sem_dup} {sem_cod}
             """
         ).fetchall()
         resultado["pendentes"] = len(pendentes)

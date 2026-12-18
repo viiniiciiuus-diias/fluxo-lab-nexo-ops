@@ -119,6 +119,9 @@ def test_tela_falsa_pesquisa_confere_e_so_clica_no_permitido(pagina_falsa, monke
     assert robo.tela_pronta(page)[0] is True
     r = robo.pesquisar(page, 356433, tempo=3)
     assert r["linha"][1] == "356433"
+    r = robo.pesquisar(page, 21, tempo=3)              # 16/12: o Protheus só acha com 6 dígitos ("000021")
+    assert page.evaluate("document.querySelector('#busca').shadowRoot.querySelector('input').value") == "000021"
+    assert r["linha"][1] == "000021"
     robo.clicar(page, "Outras Ações")
     robo.clicar(page, "Sair")                       # o "Sair" do diálogo, nunca o do topo
     cliques = page.evaluate("window.cliques")
@@ -261,3 +264,61 @@ def test_icone_do_robo(tmp_path, monkeypatch):
     monkeypatch.setattr(icone_robo, "ICONE", ico)
     assert icone_robo.aplicar(tmp_path, pids=set()) == 0          # sem Chrome do robô: não mexe em nada
     assert icone_robo.aplicar(tmp_path, pids={999999999}) == 0    # PID inexistente: nenhuma janela
+
+
+def test_pode_reiniciar_no_maximo_a_cada_30_min(tmp_path):
+    """14/12: o reinício automático não pode virar um laço (erro que continua no processo novo)."""
+    arq = tmp_path / "robo_reinicio.txt"
+    assert robo.pode_reiniciar(1000.0, arq)                       # nunca reiniciou
+    arq.write_text("1000.0", encoding="utf-8")
+    assert not robo.pode_reiniciar(1000.0 + 29 * 60, arq)
+    assert robo.pode_reiniciar(1000.0 + 30 * 60, arq)
+    arq.write_text("lixo", encoding="utf-8")
+    assert robo.pode_reiniciar(1000.0, arq)
+
+
+def test_erros_seguidos_reiniciam_o_robo(tmp_path, monkeypatch):
+    """14/12 (PermissionError ... aswMonFltProxy em toda volta, por dias): com 3 erros seguidos o robô sobe um
+    processo novo e termina; o log guarda onde foi o erro (uma vez por sequência)."""
+    from scripts import presenca
+
+    for nome, arq in {"LOG_PATH": "robo.log", "STATUS_PATH": "status.json", "REINICIO_PATH": "reinicio.txt",
+                      "SINAL_PARAR": "parar.flag", "SINAL_AGORA": "agora.flag", "SINAL_TAREFA": "tarefa.flag"}.items():
+        monkeypatch.setattr(robo, nome, tmp_path / arq)
+    monkeypatch.setattr(robo, "abrir_chrome", lambda: None)
+    monkeypatch.setattr(robo, "trava_unica", lambda: 1)
+    monkeypatch.setattr(robo, "icone_do_robo", lambda: None)
+    monkeypatch.setattr(presenca, "windows_bloqueado", lambda: False)
+    monkeypatch.setattr(robo.time, "sleep", lambda s: None)
+    chamadas = []
+
+    def falha(**_):
+        chamadas.append(1)
+        raise PermissionError(13, "Permission denied", r"\\.\aswMonFltProxy\teste")
+
+    monkeypatch.setattr(robo, "verificar_sessao", falha)
+    lancados = []
+    monkeypatch.setattr(robo.subprocess, "Popen", lambda args, **kw: lancados.append((args, kw)))
+    assert robo.main([]) == 0
+    assert len(chamadas) == robo.ERROS_PARA_REINICIAR
+    assert len(lancados) == 1 and lancados[0][0][-1] == "--reinicio"
+    assert lancados[0][1]["cwd"] == str(robo.PROJECT_ROOT)
+    log = (tmp_path / "robo.log").read_text(encoding="utf-8")
+    assert log.count("Detalhe do erro") == 1 and "Traceback" in log and "falha" in log
+    assert "o robô se reinicia sozinho" in log
+    assert not robo.pode_reiniciar()                              # anotou a hora do reinício
+    # já reiniciou há pouco: o próximo processo NÃO reinicia de novo (anota e segue até alguém olhar)
+    lancados.clear()
+    monkeypatch.setattr(robo, "SINAL_PARAR", tmp_path / "parar.flag")
+    contador = {"n": 0}
+
+    def falha_e_para(**_):
+        contador["n"] += 1
+        if contador["n"] == 5:
+            (tmp_path / "parar.flag").write_text("", encoding="utf-8")
+        raise PermissionError(13, "Permission denied", r"\\.\aswMonFltProxy\teste")
+
+    monkeypatch.setattr(robo, "verificar_sessao", falha_e_para)
+    assert robo.main(["--reinicio"]) == 0
+    assert lancados == [] and contador["n"] == 5
+    assert "Robô reiniciado sozinho" in (tmp_path / "robo.log").read_text(encoding="utf-8")

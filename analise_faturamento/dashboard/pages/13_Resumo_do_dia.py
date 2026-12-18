@@ -57,12 +57,12 @@ def _operacao(r):
         st.caption("Não consegui ler a pasta CANHOTOS ASSINADOS (rede?) ou o banco do Frete Analytics.")
     elif c:
         st.markdown(f"- Canhotos do nosso carro atrasados ({avisos_frete.DIAS_CANHOTO}+ dias úteis desde a entrega): "
-                    f":red-badge[{len(c)}] " + ", ".join(f"NF {x['nf']} ({x['dias']} dias)" for x in c))
+                    f":orange-badge[:material/warning: {len(c)}] " + ", ".join(f"NF {x['nf']} ({x['dias']} dias)" for x in c))
     else:
         st.markdown(f"- Canhotos do nosso carro: nenhum atrasado ({avisos_frete.DIAS_CANHOTO}+ dias úteis).")
     if a:
         st.markdown(f"- NFs de cliente que agenda **sem agendamento** ({avisos_frete.DIAS_SEM_AGENDAMENTO}+ dia útil "
-                    f"desde a emissão): :red-badge[{len(a)}] "
+                    f"desde a emissão): :orange-badge[:material/warning: {len(a)}] "
                     + ", ".join(f"NF {x['nf']} ({x['cliente'].split()[0]} {x['cidade'].title()})" for x in a))
     elif a is not None:
         st.markdown("- Agendamentos: nenhuma NF esperando agendamento.")
@@ -117,7 +117,7 @@ with c1:
     pend = {k: v for k, v in r["pendencias"].items() if v}
     if pend:
         for nome, n in pend.items():
-            st.markdown(f"- **{nome}**: :red-badge[{n}]")
+            st.markdown(f"- **{nome}**: :orange-badge[:material/warning: {n}]")
         try:
             st.page_link(pendencias.PAGINA_SAUDE, label="Abrir Saúde dos dados", icon="🩺")
         except Exception:   # fora do menu de páginas (ex.: testes): só o texto

@@ -183,6 +183,17 @@ def test_sem_rede_usa_copia_automatica(monkeypatch, tmp_path):
     assert origem == "cópia local" and caminho.parent == cache
 
 
+def test_leitura_usa_a_copia_em_dia_e_gravacao_usa_a_rede(monkeypatch, tmp_path):
+    """15/12 (rede lenta): quem só LÊ recebe a cópia de data/cache quando ela é igual à da rede; o Atualizar planilha
+    (grava) continua com o caminho da rede."""
+    config, rede, cache = _config_temporaria(monkeypatch, tmp_path)
+    (rede / "FRETES MENSAIS - 2026.xlsx").write_bytes(b"v1")
+    caminho, origem = config.planilha_fretes(para_ler=True)
+    assert origem == "rede" and caminho.parent == cache and caminho.read_bytes() == b"v1"
+    caminho, origem = config.planilha_fretes()
+    assert origem == "rede" and caminho.parent == rede
+
+
 def test_sem_rede_e_sem_copia(monkeypatch, tmp_path):
     config, _, _ = _config_temporaria(monkeypatch, tmp_path)
     assert config.planilha_fretes() == (None, "indisponível")
@@ -270,3 +281,17 @@ def test_troca_sem_saida_fica_fora_do_romaneio():
     c.executemany("INSERT INTO notas_troca VALUES (?, ?, ?)",
                   [(281210, 0, None), (281574, 1, None), (281575, 0, "2026-12-04")])
     assert atualizador.nfs_troca_sem_saida(c) == {281210}
+
+
+def test_nf_passada_para_o_nosso_carro_fica_fora_da_aba_fretes():
+    """15/12: NF com transportadora no XML que o romaneio passou para o NOSSO CARRO não é proposta (NF 281170)."""
+    import sqlite3
+    from cotacao import atualizador
+    conn = sqlite3.connect(":memory:")
+    assert atualizador.nfs_passadas_para_carro_proprio(conn) == set()      # banco sem a tabela
+    conn.execute("CREATE TABLE nfs_transporte_trocado (id INTEGER PRIMARY KEY, nf INTEGER, transportadora TEXT,"
+                 " marcada_em TEXT, marcada_por TEXT, desfeita_em TEXT)")
+    conn.executemany("INSERT INTO nfs_transporte_trocado (nf, transportadora, desfeita_em) VALUES (?,?,?)",
+                     [(1, "NOSSO CARRO", None), (2, "KRONOS", None), (3, "NOSSO CARRO", "2026-12-01"),
+                      (4, "CORREIOS", None)])
+    assert atualizador.nfs_passadas_para_carro_proprio(conn) == {1}

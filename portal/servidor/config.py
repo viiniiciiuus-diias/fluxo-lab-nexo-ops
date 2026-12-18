@@ -81,6 +81,13 @@ CONFERIR_PAGAMENTOS = "conferir_pagamentos"
 REGISTRAR_PAGAMENTO = "registrar_pagamento"
 # 04/12 (usuário): página Devoluções; marcar nota de devolução/troca de qualquer PC (perfis Faturamento e Financeiro)
 REGISTRAR_DEVOLUCOES = "registrar_devolucoes"
+# 11/12 (usuário): liberação de pedidos pelo portal (substitui a mensagem do WhatsApp) e o aviso para a logística
+# (caixa no canto; urgente em vermelho no meio da tela até o ciente). Nomes iguais aos de tela_liberacoes.py.
+LIBERAR_PEDIDOS = "liberar_pedidos"
+AVISO_LIBERACOES = "aviso_liberacoes"
+# 14/12 (usuário): aviso de pedido liberado PARA FATURAR (a logística terminou a separação), em qualquer PC: caixa
+# nos dois painéis e notificação do Windows pelo navegador. Nome igual ao de aviso_faturar.py (nos dois painéis).
+AVISO_FATURAR = "aviso_faturar"
 # Mapa do estoque (26/11, usuário): página do próprio portal em /estoque. Ver = o mapa; editar = quantidade,
 # mover/tirar/colocar e marcar recontagem (gerenciador do estoque, inclusive pelo celular na rede).
 VER_ESTOQUE = "ver_estoque"
@@ -91,42 +98,57 @@ ESTOQUE_PLANILHA = Path(os.environ.get("CR_PLANILHA_ESTOQUE")
 ESTOQUE_BANCO = DADOS / "estoque.db"
 
 # (app, id da página, título, grupo, descrição)
+# 14/12 (revisão de UX, usuário): grupos pelo fluxo de trabalho. A ordem e os ícones do menu lateral estão em
+# ORGANIZACAO, nos utils/portal.py dos dois painéis (MUDAR NOS TRÊS).
 PAGINAS = [
-    ("faturamento", "inicio", "Faturamento", "Faturamento", "Visão geral do faturamento do mês"),
-    ("faturamento", "Vendas", "Vendas", "Faturamento", "Vendas por cliente, produto e vendedor"),
-    ("faturamento", "Vendedores", "Vendedores", "Faturamento", "Faturamento por vendedor, clientes e carteira parada"),
-    ("faturamento", "Previsao", "Previsão", "Faturamento", "Previsão de fechamento do mês, com faixa e validação"),
-    ("faturamento", "Transferencias", "Transferências", "Faturamento", "Transferências entre filiais"),
-    ("faturamento", "Bonificacoes", "Bonificações", "Faturamento", "Bonificações enviadas"),
-    ("faturamento", "CFOPs", "CFOPs", "Faturamento", "Operações por CFOP"),
-    ("faturamento", "Regioes", "Regiões", "Faturamento", "Vendas por estado e cidade"),
-    ("faturamento", "Relatorios", "Relatórios", "Faturamento", "Relatórios em Excel e PDF"),
-    ("faturamento", "Resumo_do_dia", "Resumo do dia", "Faturamento", "O dia em uma página, pronto para copiar"),
-    ("faturamento", "Saude_dos_Dados", "Saúde dos dados", "Controle", "Pendências: buracos, boletos, CNAB, erros"),
+    ("faturamento", "inicio", "Faturamento", "Vendas e análises", "Visão geral do faturamento do mês"),
+    # 17/12 (usuário): uma tela com os números do negócio, clicando num gráfico filtra os outros
+    ("faturamento", "Central_de_Analises", "Central de Análises", "Vendas e análises",
+     "Faturamento, vendedores, UFs, produtos e frete numa tela, com filtro pelo clique"),
+    ("faturamento", "Vendas", "Vendas", "Vendas e análises", "Vendas por cliente, produto e vendedor"),
+    ("faturamento", "Vendedores", "Vendedores", "Vendas e análises", "Faturamento por vendedor, clientes e carteira parada"),
+    ("faturamento", "Produtos", "Produtos", "Vendas e análises", "Vendas por produto, marca, tipo, tamanho e embalagem"),
+    ("faturamento", "Previsao", "Previsão", "Vendas e análises", "Previsão de fechamento do mês, com faixa e validação"),
+    ("faturamento", "Transferencias", "Transferências", "Notas e exceções", "Transferências entre filiais"),
+    ("faturamento", "Bonificacoes", "Bonificações", "Notas e exceções", "Bonificações enviadas"),
+    ("faturamento", "CFOPs", "CFOPs", "Notas e exceções", "Operações por CFOP"),
+    ("faturamento", "Regioes", "Regiões", "Vendas e análises", "Vendas por estado e cidade"),
+    ("faturamento", "Relatorios", "Relatórios", "Vendas e análises", "Relatórios em Excel e PDF"),
+    ("faturamento", "Resumo_do_dia", "Resumo do dia", "Hoje", "O dia em uma página, pronto para copiar"),
+    ("faturamento", "Saude_dos_Dados", "Saúde dos dados", "Hoje", "Pendências: buracos, boletos, CNAB, erros"),
     # 25/11: Fila de pedidos virou a aba "Fila de pedidos" do Faturar
-    ("faturamento", "Separacao_de_Pedidos", "Separação de pedidos", "Controle",
+    ("faturamento", "Separacao_de_Pedidos", "Separação de pedidos", "Pedidos",
      "Pedidos sem NF, separação e conferência"),
-    ("faturamento", "Faturar", "Faturar", "Controle",
+    ("faturamento", "Liberacao_de_Pedidos", "Liberação de pedidos", "Pedidos",     # 11/12 (usuário)
+     "Liberar pedido (urgente em vermelho), ciente da logística e situação de cada um"),
+    ("faturamento", "Faturar", "Faturar", "Pedidos",
      "Colar a mensagem do grupo, liberar para faturar, fila do robô e o pedido inteiro"),
-    ("faturamento", "Devolucoes", "Devoluções", "Controle",
+    ("faturamento", "Consultar_Pedido", "Consultar pedido", "Pedidos",           # 16/12 (usuário)
+     "Ficha completa de um pedido ou NF: situação, itens, boletos, observações e linha do tempo"),
+    ("faturamento", "Devolucoes", "Devoluções", "Notas e exceções",
      "Nota refeita depois de uma devolução do cliente (troca): fora do faturamento"),
-    ("faturamento", "Fitora", "Fitora", "Fitora", "Painel da filial Fitora"),
-    ("faturamento", "Exportacao", "Exportação", "Faturamento", "Notas de exportação: países e produtos"),
-    ("faturamento", "Fretes", "Fretes x faturamento", "Fretes", "Frete sobre o faturamento"),
+    ("faturamento", "Canceladas", "Canceladas", "Notas e exceções",       # 10/12 (usuário): lugar próprio das canceladas
+     "Notas canceladas e inutilizadas pela data do cancelamento: pedido, situação e boleto"),
+    ("faturamento", "Fitora", "Fitora", "Filial e estoque", "Painel da filial Fitora"),
+    ("faturamento", "Exportacao", "Exportação", "Notas e exceções", "Notas de exportação: países e produtos"),
+    ("faturamento", "Fretes", "Fretes x faturamento", "Expedição e fretes", "Frete sobre o faturamento"),
     # 02/12: painel financeiro (fase 1). Só Administrador e Financeiro (usuário: o perfil Faturamento não vê)
     ("faturamento", "Financeiro", "Financeiro", "Financeiro",
      "Títulos em atraso, pedidos à vista e LINK PGTO (planilhas do financeiro)"),
     # 07/12 (usuário): página focada na cobrança diária. Só o perfil Financeiro (e o Administrador)
     ("faturamento", "Cobranca", "Cobrança do dia", "Financeiro",
      "Quem cobrar hoje, por cliente: texto pronto e retorno do contato"),
-    ("fretes", "inicio", "Frete Analytics", "Fretes", "Análise dos fretes e das cotações"),
-    ("fretes", "Cotacoes", "Cotações", "Fretes", "Nova cotação, em aberto e indicadores"),
-    ("fretes", "Atualizar_planilha", "Atualizar planilha", "Fretes", "Linhas novas da aba Fretes"),
-    ("fretes", "Rateio_de_frete", "Rateio de frete", "Fretes", "Dividir um frete entre notas"),
-    ("fretes", "Ocorrencias", "Ocorrências", "Fretes", "Atrasos, avarias e descontos"),
-    ("fretes", "Romaneio", "Romaneio de entrega", "Fretes", "Romaneio das transportadoras (.docx)"),
-    ("fretes", "Saidas_do_dia", "Saídas do dia", "Fretes", "Confirmar a saída dos romaneios"),
-    ("fretes", "Agendamentos", "Agendamentos", "Controle", "Agenda de entrega (Bazar Estrela)"),   # 04/12: no Controle (logística)
+    # 15/12 (usuário: qualidade de clientes, 1ª versão). Só Administrador e Financeiro (sugestão, nada bloqueia)
+    ("faturamento", "Qualidade_Clientes", "Qualidade de clientes", "Financeiro",
+     "Nota de 0 a 100 e recomendação explicada para liberar pedidos"),
+    ("fretes", "inicio", "Frete Analytics", "Expedição e fretes", "Análise dos fretes e das cotações"),
+    ("fretes", "Cotacoes", "Cotações", "Expedição e fretes", "Nova cotação, em aberto e indicadores"),
+    ("fretes", "Atualizar_planilha", "Atualizar planilha", "Expedição e fretes", "Linhas novas da aba Fretes"),
+    ("fretes", "Rateio_de_frete", "Rateio de frete", "Expedição e fretes", "Dividir um frete entre notas"),
+    ("fretes", "Ocorrencias", "Ocorrências", "Expedição e fretes", "Atrasos, avarias e descontos"),
+    ("fretes", "Romaneio", "Romaneio de entrega", "Expedição e fretes", "Romaneio das transportadoras (.docx)"),
+    ("fretes", "Saidas_do_dia", "Saídas do dia", "Expedição e fretes", "Confirmar a saída dos romaneios"),
+    ("fretes", "Agendamentos", "Agendamentos", "Pedidos", "Agenda de entrega (Bazar Estrela)"),   # 04/12: no Controle (logística)
 ]
 
 APPS = {"faturamento": PORTA_FATURAMENTO, "fretes": PORTA_FRETES}
@@ -163,7 +185,7 @@ def menu_do_usuario(permissoes):
 
 # Páginas do próprio portal (não dos painéis): (app, id, título, grupo, descrição, permissão, endereço)
 PAGINAS_PORTAL = [
-    ("portal", "estoque", "Mapa do estoque", "Estoque",
+    ("portal", "estoque", "Mapa do estoque", "Filial e estoque",
      "Armazém em 3D: onde está cada produto, validade e recontagem", VER_ESTOQUE, "/estoque"),
 ]
 
@@ -183,27 +205,34 @@ ABAS_DAS_PAGINAS = {
     "faturamento/Fitora": [
         ("faturamento", "Faturamento"), ("produtos", "Produtos"), ("clientes", "Clientes"),
         ("marketing", "Marketing/Influencer"), ("classificar", "Classificar notas"), ("notas", "Notas")],
+    "faturamento/Produtos": [
+        ("geral", "Visão geral"), ("ranking", "Ranking de produtos"), ("abc", "Curva ABC"), ("ficha", "Ficha do produto"),
+        ("alertas", "Parados e em queda"), ("bonificacao", "Bonificação"), ("nomes", "Nomes de marcas e tipos")],
     "faturamento/Faturar": [
         ("pedidos", "Pedidos"), ("fila", "Fila de pedidos"), ("controle", "Controle"),
         ("separados", "Pedidos: Separados"), ("prontos", "Pedidos: Prontos para faturar"),
         ("aguardando_agendamento", "Pedidos: Aguardando agendamento"), ("faturados_hoje", "Pedidos: Faturados hoje"),
         ("aguardando_separacao", "Pedidos: Aguardando separação"),
-        ("controle_sem_nf", "Controle: Pedidos sem NF"), ("canhotos", "Controle: Canhotos")],
+        ("controle_sem_nf", "Controle: Pedidos sem NF"), ("canhotos", "Controle: Canhotos"),
+        ("robo", "Funcionário e influencer (robô)")],   # 10/12: robô de faturamento, Etapa 1
     "faturamento/Financeiro": [
         # 07/12: "Vencidos ontem" e "Texto de cobrança" foram para a página Cobrança do dia
         ("atrasos", "Atrasos"), ("juridico", "Protestos e jurídico"),
         ("a_vencer", "A vencer"), ("cliente", "Ficha do cliente"),
         ("avista", "À vista e Link"),
-        ("conferencia", "Conferência"), ("recebido", "Recebido")],
+        ("conferencia", "Conferência"), ("recebido", "Recebido"),
+        ("cnab", "Arquivos CNAB")],   # 14/12: acompanhamento dos arquivos CNAB
     "faturamento/Cobranca": [("fila", "Fila do dia"), ("ontem", "Vencidos ontem"),
                              ("vendedor", "Resumo por vendedor"), ("modelo", "Modelo do texto")],
+    "faturamento/Qualidade_Clientes": [("geral", "Visão geral"), ("ranking", "Ranking"),
+                                       ("ficha", "Ficha do cliente"), ("validacao", "Validação do modelo")],
     "fretes/Cotacoes": [("nova", "Nova cotação"), ("aberto", "Em aberto"), ("indicadores", "Indicadores")],
     # 04/12 (usuário): cada perfil vê só os relatórios marcados (o Líder da logística não vê Vendas nem Financeiro)
     "faturamento/Relatorios": [
         ("vendas", "Relatório: Vendas / Faturamento"), ("fretes", "Relatório: Fretes"),
         ("completo", "Relatório: Completo (Vendas + Fretes)"), ("logistica", "Relatório: Logística"),
         ("vendedores", "Relatório: Vendedores"), ("financeiro", "Relatório: Financeiro"),
-        ("fitora", "Relatório: Fitora")],
+        ("fitora", "Relatório: Fitora"), ("produtos", "Relatório: Produtos")],
 }
 
 
@@ -217,8 +246,8 @@ TODAS_PAGINAS_E_ABAS = [x for pg in TODAS_PAGINAS
 TODAS_PERMISSOES = TODAS_PAGINAS_E_ABAS + [ALTERAR_DADOS, REGISTRAR_SAIDA, ROMANEIO_LOGISTICA, AGENDAR_ENTREGAS,
                                    EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS, REGISTRAR_COTACOES,
                                    ROMANEIO_TRANSPORTADORA, ATUALIZAR_PLANILHA, ROBO_PEDIDOS, CONFERIR_PAGAMENTOS,
-                                   REGISTRAR_PAGAMENTO, REGISTRAR_DEVOLUCOES,
-                                   VER_ESTOQUE, EDITAR_ESTOQUE, ADMIN]
+                                   REGISTRAR_PAGAMENTO, REGISTRAR_DEVOLUCOES, LIBERAR_PEDIDOS, AVISO_LIBERACOES,
+                                   AVISO_FATURAR, VER_ESTOQUE, EDITAR_ESTOQUE, ADMIN]
 
 # Perfis iniciais (o Administrador pode mudar depois na tela Perfis).
 # Menor privilégio: cada perfil só vê o que o trabalho dele precisa, e só
@@ -231,14 +260,18 @@ PERFIS_INICIAIS = {
                     # 24/11: Separação de pedidos é a página da logística (o faturamento usa Faturar)
                     # 02/12: o painel Financeiro também não (usuário: só Administrador e Financeiro)
                     [p for p in TODAS_PAGINAS if p not in ("faturamento/Separacao_de_Pedidos", "faturamento/Financeiro",
-                                                           "faturamento/Cobranca")]
-                    + [ALTERAR_DADOS, EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS, REGISTRAR_DEVOLUCOES]),
+                                                           "faturamento/Cobranca",
+                                                           "faturamento/Qualidade_Clientes")]
+                    + [ALTERAR_DADOS, EMAIL_AGENDAMENTO, SEPARAR_PEDIDOS, REGISTRAR_DEVOLUCOES, LIBERAR_PEDIDOS,
+                       AVISO_FATURAR]),   # 14/12
     # 12/11 (usuário): logística não vê nada de transportadora/cotação, só o romaneio
     "Logística": ("Romaneio, saídas do dia e separação de pedidos",
                   ["fretes/Romaneio", "fretes/Saidas_do_dia",
                    "faturamento/Resumo_do_dia", ROMANEIO_LOGISTICA,
                    "fretes/Agendamentos", AGENDAR_ENTREGAS,
                    "faturamento/Separacao_de_Pedidos", SEPARAR_PEDIDOS,
+                   "faturamento/Liberacao_de_Pedidos", LIBERAR_PEDIDOS, AVISO_LIBERACOES,   # 11/12
+                   "faturamento/Consultar_Pedido",   # 16/12 (usuário): sem os valores (regra na própria tela)
                    VER_ESTOQUE]),   # 26/11 (usuário): a logística vê o mapa do estoque
     # 26/11 (usuário): edições rápidas do estoque, inclusive pelo celular conectado à rede
     "Gerenciador do estoque": ("Mapa do estoque: ver e editar (quantidade, mover, recontagem)",
@@ -250,8 +283,11 @@ PERFIS_INICIAIS = {
                     "faturamento/Resumo_do_dia", "faturamento/Fitora",
                     "faturamento/Financeiro", CONFERIR_PAGAMENTOS,     # 02/12: painel financeiro
                     "faturamento/Cobranca",                            # 07/12: cobrança do dia
+                    "faturamento/Qualidade_Clientes",                  # 15/12: qualidade de clientes
                     REGISTRAR_PAGAMENTO,
-                    "faturamento/Devolucoes", REGISTRAR_DEVOLUCOES]),     # 04/12: devoluções/trocas
+                    "faturamento/Devolucoes", REGISTRAR_DEVOLUCOES,     # 04/12: devoluções/trocas
+                    "faturamento/Liberacao_de_Pedidos", LIBERAR_PEDIDOS,   # 11/12: liberação de pedidos
+                    "faturamento/Consultar_Pedido"]),                      # 16/12: consulta de pedido
     "Consulta": ("Só os resumos: faturamento, resumo do dia e indicadores",
                  ["faturamento/inicio", "faturamento/Resumo_do_dia",
                   "fretes/inicio"]),   # 24/11: Indicadores de cotação virou aba de Cotações
@@ -275,6 +311,11 @@ ROTULOS_PERMISSAO = {ALTERAR_DADOS: "Alterar dados (importar, atualizar, registr
                                            "da rede",
                      REGISTRAR_PAGAMENTO: "Financeiro: marcar pedido à vista/LINK PGTO como pago e gravar a linha na "
                                           "planilha do financeiro (de qualquer PC da rede)",
+                     LIBERAR_PEDIDOS: "Liberar pedidos (e marcar urgente/cancelar a liberação) de qualquer PC da rede",
+                     AVISO_LIBERACOES: "Receber o aviso de pedido liberado na tela (logística: urgente em vermelho "
+                                       "até o ciente)",
+                     AVISO_FATURAR: "Receber o aviso de pedido liberado para faturar (caixa na tela e notificação "
+                                    "do Windows pelo navegador, em qualquer PC)",
                      VER_ESTOQUE: "Estoque · Mapa do estoque (ver)",
                      EDITAR_ESTOQUE: "Editar o estoque no mapa: quantidade, mover, tirar, colocar e recontagem "
                                      "(de qualquer PC ou celular da rede)",

@@ -25,7 +25,8 @@ from utils.acesso import ATUALIZAR_PLANILHA, esta_maquina, pode_gravar  # noqa: 
 PODE = pode_gravar(ATUALIZAR_PLANILHA)   # 24/11: também de outro PC, com a permissão
 
 st.set_page_config(page_title="Atualizar planilha", page_icon="🧾", layout="wide")
-st.title("Atualizar a planilha FRETES MENSAIS")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Atualizar planilha", "Linhas novas da planilha FRETES MENSAIS")
 st.caption(
     "Monta as linhas novas das abas Fretes (NFs de venda com transportadora terceira que ainda não estão "
     "na planilha) e historico_cotacoes (cotações fechadas, só quem respondeu). Confira, ajuste o valor do "
@@ -63,6 +64,8 @@ with atualizador.conectar_faturamento() as cf, registro.conectar() as cc:
     correcoes = atualizador.correcoes_por_cce(fretes, cf, cc)
     # 25/11 (usuário): NF cancelada e refaturada continuava na aba Fretes (frete em dobro)
     canceladas = atualizador.canceladas_na_planilha(fretes, cf, lf["NF"] if not lf.empty else ())
+    # 14/12 (usuário): NF recusada com substituta registrada: a linha recebe o número novo (mesmo frete)
+    substituidas = atualizador.substituidas_na_planilha(fretes, cf)
 if not lf.empty:   # número inteiro ou vazio (antes aparecia "None" e a célula não aceitava número)
     lf["Pedido"] = pd.to_numeric(lf["Pedido"], errors="coerce").astype("Int64")
 
@@ -151,7 +154,7 @@ else:
         },
     )
     if PODE:
-        with st.expander("A planilha está certa e a CC-e não? Parar de propor uma correção"):
+        with st.expander("A planilha está certa e a CC-e não? Parar de propor uma correção", key="exp_ap_cce_certa", on_change="rerun"):
             ignorar = st.multiselect("NFs", list(correcoes["NF"]),
                                      format_func=lambda n: f"NF {n} → {correcoes.set_index('NF').loc[n, 'para']}")
             if st.button("Não propor mais") and ignorar:
@@ -187,6 +190,34 @@ else:
         },
     )
 
+# ---------------------------------------------------------------- NFs substituídas (14/12)
+st.subheader(f"NFs substituídas na planilha: {len(substituidas)}")
+st.caption("NF recusada pelo cliente que já tem linha na aba Fretes e foi refeita com outro número (registrado na página "
+           "Devoluções do faturamento). O frete é o mesmo: ao gravar, só o número da NF da linha muda (data, pedido, "
+           "transportadora e frete ficam), e a célula da NF ganha um comentário \"era a NF ...\" para o financeiro "
+           "rastrear. A substituta não entra como linha nova. Tudo fica também no registro do sistema.")
+if substituidas.empty:
+    st.success("Nenhuma NF recusada com substituta na aba Fretes.")
+    editado_s = substituidas
+else:
+    editado_s = st.data_editor(
+        substituidas, key="ed_substituidas", hide_index=True, width="stretch",
+        disabled=[c for c in substituidas.columns if c != "incluir"],
+        column_config={
+            "incluir": st.column_config.CheckboxColumn("Trocar?"),
+            "linha": st.column_config.NumberColumn("Linha no Excel", format="%d"),
+            "NF": st.column_config.NumberColumn("NF recusada", format="%d"),
+            "nf_nova": st.column_config.NumberColumn("NF substituta", format="%d"),
+            "DATA": st.column_config.DatetimeColumn(format="DD/MM/YYYY"),
+            "Pedido": st.column_config.NumberColumn(format="%d"),
+            "VALOR DO FRETE": st.column_config.NumberColumn("Frete (fica)", format="R$ %.2f"),
+            "VALOR DA NF": st.column_config.NumberColumn(format="R$ %.2f"),
+            "valor_nf_nova": st.column_config.NumberColumn("Valor da substituta", format="R$ %.2f"),
+            "situacao": "Situação",
+            "aviso": st.column_config.TextColumn("Aviso", width="large"),
+        },
+    )
+
 # ---------------------------------------------------------------- gravação
 st.divider()
 if not PODE:
@@ -198,6 +229,7 @@ sel_f = editado_f[editado_f["incluir"]] if not editado_f.empty else editado_f
 sel_h = editado_h[editado_h["incluir"]] if not editado_h.empty else editado_h
 sel_c = editado_c[editado_c["incluir"]] if not editado_c.empty else editado_c
 sel_x = editado_x[editado_x["incluir"]] if not editado_x.empty else editado_x
+sel_s = editado_s[editado_s["incluir"]] if not editado_s.empty else editado_s
 sem_frete = sel_f[(sel_f["TIPO FRETE"] == "CIF") & sel_f["VALOR DO FRETE"].isna()] if not sel_f.empty else sel_f
 if not sem_frete.empty:
     st.warning(f"{len(sem_frete)} NF(s) CIF sem valor do frete: a célula ficaria vazia na planilha "
@@ -220,8 +252,10 @@ destino_opcao = st.radio(
 )
 conferi = st.checkbox("Conferi a prévia")
 gravar = st.button(f"Gravar {len(sel_f)} linha(s) em Fretes, {len(sel_h)} em historico_cotacoes, "
-                   f"{len(sel_c)} correção(ões)" + (f" e apagar {len(sel_x)} NF(s) cancelada(s)" if len(sel_x) else ""),
-                   type="primary", disabled=not conferi or (len(sel_f) + len(sel_h) + len(sel_c) + len(sel_x) == 0)
+                   f"{len(sel_c)} correção(ões)" + (f" e apagar {len(sel_x)} NF(s) cancelada(s)" if len(sel_x) else "")
+                   + (f", trocar {len(sel_s)} NF(s) substituída(s)" if len(sel_s) else ""),
+                   type="primary", disabled=not conferi
+                   or (len(sel_f) + len(sel_h) + len(sel_c) + len(sel_x) + len(sel_s) == 0)
                    or (destino_opcao.startswith("Planilha") and not na_rede) or not TEM_EXCEL)
 
 if gravar:
@@ -239,6 +273,8 @@ if gravar:
         if not sel_c.empty else [],
         "apagar": json.loads(sel_x[["NF", "Pedido", "TRANSPORTADORA", "VALOR DO FRETE", "nf_nova"]].to_json(
             orient="records")) if not sel_x.empty else [],
+        "trocar": json.loads(sel_s[["NF", "nf_nova", "Pedido", "TRANSPORTADORA", "VALOR DO FRETE", "VALOR DA NF",
+                                    "valor_nf_nova"]].to_json(orient="records")) if not sel_s.empty else [],
     }
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
         json.dump(linhas, tmp, ensure_ascii=False)
@@ -265,7 +301,8 @@ if gravar:
                 registro.registrar_gravacoes(cc, registros, "teste" if destino_opcao.startswith("Cópia") else "oficial")
         st.success(f"Gravado em {destino.name}: {g.get('fretes', 0)} linha(s) em Fretes, "
                    f"{g.get('historico', 0)} em historico_cotacoes, {g.get('correcoes', 0)} correção(ões)"
-                   + (f" e {g['apagadas']} linha(s) de NF cancelada apagada(s)" if g.get("apagadas") else "") + ". "
+                   + (f" e {g['apagadas']} linha(s) de NF cancelada apagada(s)" if g.get("apagadas") else "")
+                   + (f", {g['substituidas']} NF(s) substituída(s) na aba Fretes" if g.get("substituidas") else "") + ". "
                    f"Backup: {resultado.get('backup')}.")
         st.caption(f"Estrutura conferida depois de salvar: {resultado.get('estrutura')}"
                    + (" · tabelas dinâmicas e modelo de dados atualizados (Atualizar tudo)."

@@ -66,3 +66,18 @@ def test_pedido_de_duas_paginas():
 
 def test_pagina_sem_tabela_de_itens():
     assert lp._itens(Pagina([w("Observações", 20, 100)]), (1, 2)) == ([], (1, 2))
+
+
+def test_localizar_pdf_pela_lista_guardada_da_pasta(tmp_path):
+    """15/12: a lista da pasta PEDIDOS é guardada (rede lenta); vale a maior versão; PDF salvo depois da lista também é achado."""
+    from cotacao import leitor_pedido as lp
+    (tmp_path / "pedido_123.pdf").write_bytes(b"%PDF")
+    (tmp_path / "pedido_123_v3.pdf").write_bytes(b"%PDF")
+    (tmp_path / "pedido_123_v2.pdf").write_bytes(b"%PDF")
+    (tmp_path / "pedido_1234.pdf").write_bytes(b"%PDF")
+    assert lp.localizar_pdf(tmp_path, 123).name == "pedido_123_v3.pdf"
+    assert lp.localizar_pdf(tmp_path, 1234).name == "pedido_1234.pdf"
+    assert lp.localizar_pdf(tmp_path, 999) is None
+    (tmp_path / "pedido_999.pdf").write_bytes(b"%PDF")      # salvo depois: ainda não está na lista guardada
+    assert lp.localizar_pdf(tmp_path, 999).name == "pedido_999.pdf"
+    assert lp.localizar_pdf(tmp_path / "nao_existe", 123) is None

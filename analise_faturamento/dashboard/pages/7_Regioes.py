@@ -19,9 +19,10 @@ require_login("regioes")
 inject_card_css()
 
 notas, itens, _, _ = carregar_dados()
+# 14/12: cabeçalho antes da barra de filtros (os filtros saíram do menu lateral e ficam no topo da página)
+page_header("Regiões", "Distribuição do faturamento por estado e cidade.", "Análise Faturamento")
 notas, itens, _ = aplicar_filtros(notas, itens)
 
-page_header("Regiões", "Distribuição do faturamento por estado e cidade.", "Análise Faturamento")
 
 if notas.empty:
     st.info("Sem dados de região para os filtros selecionados.")

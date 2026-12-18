@@ -119,7 +119,7 @@ def test_retorno_do_portal_com_promessa_vencida(tmp_path):
 
 def test_retornos_no_banco_ultimo_e_desfazer(tmp_path):
     conn = FDB.conectar(tmp_path / "fin.db")
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == FDB.VERSAO == 5
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == FDB.VERSAO >= 5
     FDB.registrar_retorno(conn, "RAIZ:11222333", "FULANO", "não atendeu", None, "teste")
     FDB.registrar_retorno(conn, "RAIZ:11222333", "FULANO", "pagará dia 10", date(2026, 12, 10), "teste")
     u = FDB.ultimos_retornos(conn)

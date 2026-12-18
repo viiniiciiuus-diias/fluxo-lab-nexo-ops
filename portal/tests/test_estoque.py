@@ -289,7 +289,7 @@ def test_planilha_ausente_responde_503(app_estoque, tmp_path):
 
 def test_menu_dos_paineis_tem_o_mapa():
     menu = config.menu_do_usuario([config.VER_ESTOQUE])
-    assert menu == [{"grupo": "Estoque", "itens": [{"app": "portal", "pagina": "estoque",
+    assert menu == [{"grupo": "Filial e estoque", "itens": [{"app": "portal", "pagina": "estoque",
                                                      "titulo": "Mapa do estoque", "url": "/estoque"}]}]
 
 
@@ -435,3 +435,114 @@ def test_subir_pelo_codigo_da_etiqueta_sem_diferenciar_maiuscula(planilha, ce):
     estoque.editar(ce, base, "ana", "", {"tipo": "colocar", "rua": 4, "predio": 4, "nivel": 4, "id_produto": "pa01.0002", "qtde": 3})
     novo = itens_em(ce, base, 4, 4, 4)[0]
     assert novo["id_produto"] == "PA01.0002" and novo["sabor"] == "MORANGO" and novo["qtde"] == 3
+
+
+# ------------------------------------------------------------------ 17/12: entrada por caixas e clique duplo
+def _whey(ce, base):
+    return next(i for i in itens_em(ce, base, 1, 1, 2) if i["id_produto"] == "PA01.0001")
+
+
+def _subir(ce, base, **extra):
+    dados = {"tipo": "colocar", "rua": 1, "predio": 1, "nivel": 2, "id_produto": "PA01.0001", "lote": "L1",
+             "validade": "2028-08-01", **extra}
+    return estoque.editar(ce, base, "ana", "", dados)
+
+
+def test_entrada_por_caixas_soma_caixas_vezes_unidades(planilha, ce):
+    """Exemplo do pedido: saldo 100 + 12 caixas x 24 = 388 unidades; o histórico guarda como foi digitado."""
+    base = estoque.planilha(planilha)
+    estoque.editar(ce, base, "ana", "", {"tipo": "quantidade", "rua": 1, "predio": 1, "nivel": 2,
+                                         "chave": _whey(ce, base)["chave"], "qtde": 100})
+    msg = _subir(ce, base, caixas="12", unid_caixa="24", qtde="288", envio="formulario-0001")
+    assert "(12 cx x 24)" in msg and "saldo 388" in msg
+    assert _whey(ce, base)["qtde"] == 388
+    linha = ce.execute("SELECT qtde_antes, qtde_depois, caixas, unid_caixa, envio FROM ajustes WHERE tipo = 'colocar'").fetchone()
+    assert tuple(linha) == (100, 388, 12, 24, "formulario-0001")
+    assert estoque.ultima_caixa(ce) == {"PA01.0001": 24}
+    hist = estoque.ajustes_abertos(ce)[0]
+    assert hist["caixas"] == 12 and hist["unid_caixa"] == 24
+
+
+@pytest.mark.parametrize("caixas, unid, trecho", [
+    ("", "24", "caixas inválida"), ("12", "", "por caixa inválidas"), ("0", "24", "caixas inválida"),
+    ("12", "0", "por caixa inválidas"), ("-3", "24", "caixas inválida"), ("12", "-1", "por caixa inválidas"),
+    ("abc", "24", "caixas inválida"), ("12", "2,5", "por caixa inválidas"), ("100000", "100000", "Quantidade inválida"),
+])
+def test_entrada_por_caixas_invalida_nao_grava(planilha, ce, caixas, unid, trecho):
+    base = estoque.planilha(planilha)
+    with pytest.raises(estoque.ErroEstoque, match=trecho):
+        _subir(ce, base, caixas=caixas, unid_caixa=unid)
+    assert ce.execute("SELECT COUNT(*) FROM ajustes").fetchone()[0] == 0
+    assert _whey(ce, base)["qtde"] == 10
+
+
+def test_total_das_caixas_que_nao_confere_e_recusado(planilha, ce):
+    base = estoque.planilha(planilha)
+    with pytest.raises(estoque.ErroEstoque, match="não confere"):
+        _subir(ce, base, caixas="12", unid_caixa="24", qtde="300")
+    assert ce.execute("SELECT COUNT(*) FROM ajustes").fetchone()[0] == 0
+
+
+def test_entrada_avulsa_em_unidades_continua(planilha, ce):
+    base = estoque.planilha(planilha)
+    _subir(ce, base, qtde="7")
+    assert _whey(ce, base)["qtde"] == 17
+    assert tuple(ce.execute("SELECT caixas, unid_caixa FROM ajustes").fetchone()) == (None, None)
+
+
+def test_mesmo_formulario_duas_vezes_lanca_uma_so(planilha, ce):
+    """Clique duplo ou nova tentativa depois de a internet cair: o mesmo código de envio não lança de novo."""
+    base = estoque.planilha(planilha)
+    _subir(ce, base, caixas="12", unid_caixa="24", envio="abc12345-dup")
+    msg = _subir(ce, base, caixas="12", unid_caixa="24", envio="abc12345-dup")
+    assert "já estava registrado" in msg
+    assert _whey(ce, base)["qtde"] == 10 + 288
+    assert ce.execute("SELECT COUNT(*) FROM ajustes").fetchone()[0] == 1
+    # outro formulário (outro código) lança normalmente
+    _subir(ce, base, caixas="1", unid_caixa="24", envio="abc12345-novo")
+    assert _whey(ce, base)["qtde"] == 10 + 288 + 24
+
+
+def test_sair_tambem_nao_repete(planilha, ce):
+    base = estoque.planilha(planilha)
+    dados = {"tipo": "sair", "rua": 1, "predio": 1, "nivel": 2, "chave": _whey(ce, base)["chave"], "qtde": 4,
+             "envio": "sair-000001"}
+    estoque.editar(ce, base, "ana", "", dados)
+    estoque.editar(ce, base, "ana", "", dados)
+    assert _whey(ce, base)["qtde"] == 6
+
+
+def test_banco_estoque_v1_ganha_as_colunas_com_backup(tmp_path):
+    caminho = tmp_path / "estoque.db"
+    velho = sqlite3.connect(caminho)
+    velho.executescript(estoque.ESQUEMA + "; PRAGMA user_version = 1;")
+    velho.execute("INSERT INTO ajustes (operacao, tipo, quando, usuario, rua, predio, nivel, chave, produto, qtde_depois) "
+                  "VALUES (1, 'sair', '2026-11-30T08:00:00', 'ana', 2, 2, 2, 'x', 'WHEY', 3)")
+    velho.commit()
+    velho.close()
+    conn = estoque.conectar(caminho)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == estoque.VERSAO == 2
+    assert {"caixas", "unid_caixa", "envio"} <= {l[1] for l in conn.execute("PRAGMA table_info(ajustes)")}
+    assert conn.execute("SELECT COUNT(*) FROM ajustes").fetchone()[0] == 1          # nada perdido
+    copias = list((tmp_path / "backups").glob("estoque_antes_v2_*.db"))
+    assert len(copias) == 1
+    c = sqlite3.connect(copias[0])
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 1 and c.execute("SELECT COUNT(*) FROM ajustes").fetchone()[0] == 1
+    c.close()
+    conn.close()
+
+
+def test_rota_entrada_por_caixas_e_clique_duplo(app_estoque):
+    cli = app_estoque.test_client()
+    usuario_do_perfil(app_estoque, "gerente", "Gerenciador do estoque")
+    entrar(cli, "gerente")
+    dados = {"tipo": "colocar", "rua": "1", "predio": "1", "nivel": "2", "id_produto": "PA01.0001", "lote": "L1",
+             "caixas": "12", "unid_caixa": "24", "qtde": "288", "envio": "rota-000001"}
+    r1 = post(cli, "/estoque/editar", dados, pagina="/estoque")
+    r2 = post(cli, "/estoque/editar", dados, pagina="/estoque")
+    assert r1.get_json()["ok"] and r2.get_json()["ok"] and "já estava" in r2.get_json()["msg"]
+    d = get(cli, "/estoque/dados").get_json()
+    whey = next(i for i in d["itens"] if i["id_produto"] == "PA01.0001" and i["nivel"] == 2)
+    assert whey["qtde"] == 298 and d["ultima_caixa"] == {"PA01.0001": 24}
+    r = post(cli, "/estoque/editar", {**dados, "caixas": "0", "envio": "rota-000002"}, pagina="/estoque")
+    assert r.status_code == 400 and "caixas" in r.get_json()["erro"]

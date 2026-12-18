@@ -89,6 +89,7 @@ if fretes is not None:
     opcoes_tipo += ["Fretes", "Completo (Vendas + Fretes)"]
 opcoes_tipo += ["Logística"]     # 26/11 (usuário): separação, liberação, entregas, motoristas, canhotos e fretes
 opcoes_tipo += ["Vendedores"]    # 27/11 (usuário): faturamento por vendedor, clientes, carteira parada
+opcoes_tipo += ["Produtos"]      # 09/12 (usuário): marca, tipo, ranking, quedas, parados, bonificação por produto
 import importlib.util as _ilu    # 03/12: a opção só aparece quando o módulo do relatório Financeiro já está instalado
 if pode("faturamento/Financeiro") and _ilu.find_spec("utils.relatorio_financeiro") is not None:
     # 02/12 (usuário): só quem vê o painel Financeiro (o perfil Faturamento não)
@@ -100,7 +101,8 @@ if pode("faturamento/Fitora"):
 # 04/12 (usuário): o perfil escolhe quais relatórios vê (portal: "faturamento/Relatorios#<chave>"; sem nenhum marcado = todos).
 # Compara com a lista completa ANTES de tirar os indisponíveis: quem só tem um relatório que não pode abrir não vê os outros.
 CHAVES_TIPO = {"Vendas / Faturamento": "vendas", "Fretes": "fretes", "Completo (Vendas + Fretes)": "completo",
-               "Logística": "logistica", "Vendedores": "vendedores", "Financeiro": "financeiro", "Fitora": "fitora"}
+               "Logística": "logistica", "Vendedores": "vendedores", "Financeiro": "financeiro", "Fitora": "fitora",
+               "Produtos": "produtos"}
 _liberados = {c for c, _ in abas_liberadas("Relatorios", [(c, t) for t, c in CHAVES_TIPO.items()])}
 opcoes_tipo = [t for t in opcoes_tipo if CHAVES_TIPO[t] in _liberados]
 if not opcoes_tipo:
@@ -170,10 +172,11 @@ quer_logistica = tipo == "Logística"
 quer_vendedores = tipo == "Vendedores"
 quer_financeiro = tipo == "Financeiro"
 quer_fitora = tipo == "Fitora"
+quer_produtos = tipo == "Produtos"
 
 ufs_v, clientes_v, regioes_f, ufs_f, transp_f = [], [], [], [], []
 with st.expander("Filtros adicionais (opcional)"):
-    if quer_vendas:
+    if quer_vendas or quer_produtos:
         st.caption("Vendas")
         opcoes_uf_v = sorted(notas["uf_dest"].dropna().astype(str).unique())
         opcoes_cli_v = sorted(notas["destinatario"].dropna().astype(str).unique())
@@ -226,8 +229,21 @@ if quer_vendas:
             _cond_nf = _sep.condicoes_das_nfs(_c, _codigos)
     except Exception:          # sem a condição: o relatório sai sem a coluna e sem as tabelas por condição
         _cond_nf = None
-    relatorios.append(rel.montar_vendas(notas, itens, inicio, fim, ufs_v or None, clientes_v or None, _cond_nf,
-                                        _codigos))
+    _rel_vendas = rel.montar_vendas(notas, itens, inicio, fim, ufs_v or None, clientes_v or None, _cond_nf, _codigos)
+    # 09/12 (usuário): marca e tipo dos produtos no relatório de Vendas (utils/relatorio_produtos.py)
+    from utils import relatorio_produtos as _rprod
+    with _cl(_sq.connect(f"file:{_DBV}?mode=ro", uri=True, timeout=30)) as _c:
+        _rprod.acrescentar_ao_de_vendas(_rel_vendas, _c, notas, itens, inicio, fim, ufs_v or None, clientes_v or None)
+    relatorios.append(_rel_vendas)
+
+if quer_produtos:       # 09/12 (usuário): relatório próprio de produtos
+    import sqlite3
+    from contextlib import closing
+
+    from utils import relatorio_produtos as _rprod
+    from utils.paths import DB_PATH as _DBP
+    with closing(sqlite3.connect(f"file:{_DBP}?mode=ro", uri=True, timeout=30)) as conn_ro:
+        relatorios.append(_rprod.montar(conn_ro, notas, itens, inicio, fim, ufs_v or None, clientes_v or None))
 
 if quer_fretes and fretes is not None:
     faturamento = rel.faturamento_do_periodo(notas, itens, inicio, fim, ufs_f or None)
@@ -288,7 +304,7 @@ if all(r.vazio for r in relatorios):
 st.html('<div class="section-label">CONTEÚDO</div>')
 
 NIVEIS = {
-    "Resumido": "Indicadores, destaques e os principais rankings (top 5). Cabe em 1 ou 2 páginas.",
+    "Resumido": "Indicadores, destaques e os principais rankings (top 5 no PDF; o Excel leva todas as linhas). Cabe em 1 ou 2 páginas.",
     "Completo": "Todas as tabelas, gráficos e o detalhamento linha a linha no Excel.",
     "Personalizado": "Você escolhe exatamente quais informações entram.",
 }
@@ -326,7 +342,7 @@ else:
     linhas_rank = st.selectbox(
         "Linhas nos rankings (clientes, UFs, produtos...)",
         OPCOES_LINHAS,
-        help="Padrão: 15 no PDF e todas no Excel.",
+        help="Vale para o PDF. O Excel sempre leva todas as linhas (curva ABC com A, B e C).",
         key="rel_linhas",
     )
     top_n = None if linhas_rank == "Padrão" else int(linhas_rank)
@@ -370,6 +386,7 @@ TITULOS = {
     "Vendedores": ("Relatório de Vendedores", "Relatorio Vendedores"),
     "Financeiro": ("Relatório Financeiro", "Relatorio Financeiro"),
     "Fitora": ("Relatório Fitora", "Relatorio Fitora"),
+    "Produtos": ("Relatório de Produtos", "Relatorio Produtos"),
 }
 titulo, prefixo_arquivo = TITULOS[tipo]
 periodo_txt = rel.periodo_texto(inicio, fim)

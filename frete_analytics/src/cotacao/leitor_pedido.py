@@ -15,6 +15,8 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import pdfplumber
 
+from cotacao.rede_cache import em_segundo_plano
+
 RE_CODIGO = re.compile(r"^PA\w+\.\d{4}$")
 
 
@@ -34,7 +36,7 @@ def _cabecalho(texto):
     cid = busca(r"Cidade\s*:\s*(.+?)/([A-Z]{2})\s+CEP\s*:\s*([\d-]+)")
     transp = busca(r"Transportadora[ \t]*:[ \t]*\([ \t]*(\d*)[ \t]*\)[ \t]*([^\n]*)")
     vend = busca(r"Vendedor\s*:\s*\((\d+)\)\s*(.+)")
-    pag = busca(r"Forma de Pagamento\s*:\s*(\d+)\s*-\s*(.+)")
+    pag = busca(r"Forma de Pagamento\s*:\s*([A-Z0-9]+)\s*-\s*(.+)")
     cnpj = busca(r"^CNPJ\s*:\s*([\d./-]+)\s*$", re.M)
     ie = busca(r"I\.E\.\s*:\s*([^\n]*)")
     vp = busca(r"Valor Produtos\s+([\d.,]+)")
@@ -150,17 +152,37 @@ def ler_pedido(caminho_ou_arquivo):
     return pedido
 
 
+def _nomes_da_pasta(pasta_txt):
+    import os
+    return [e.name for e in os.scandir(pasta_txt)]
+
+
+# 15/12 (rede lenta: a página Agendamentos procurava o PDF de cada pedido com dois glob na pasta PEDIDOS da rede, e cada
+# glob lista a pasta inteira, ~21 s): uma lista da pasta guardada e relida em segundo plano (cotacao/rede_cache.py).
+_nomes_bg = em_segundo_plano(validade=60, espera=5)(_nomes_da_pasta)
+RE_PDF_PEDIDO = re.compile(r"^pedido_(\d+)(?:_v(\d+))?\.pdf$", re.I)
+
+
 def localizar_pdf(pasta, numero):
-    """Versão mais recente do pedido: pedido_N.pdf, pedido_N_v2.pdf..."""
+    """Versão mais recente do pedido: pedido_N.pdf, pedido_N_v2.pdf...
+
+    Procura na lista guardada da pasta; pedido que ainda não está nela (PDF salvo agora há pouco) é conferido direto,
+    um arquivo só (pedido_N.pdf). Com a lista da pasta ainda não lida (rede lenta) ou pasta inexistente: None."""
     from pathlib import Path
 
     pasta = Path(pasta)
-    candidatos = list(pasta.glob(f"pedido_{numero}.pdf")) + list(pasta.glob(f"pedido_{numero}_v*.pdf"))
-    if not candidatos:
+    nomes = _nomes_bg(str(pasta))
+    if nomes is None:          # a pasta ainda não respondeu (ou não existe): não vai à rede pedido por pedido
         return None
-
-    def versao(p):
-        m = re.search(r"_v(\d+)\.pdf$", p.name, re.I)
-        return int(m.group(1)) if m else 1
-
-    return max(candidatos, key=versao)
+    candidatos = {}
+    for nome in nomes:
+        m = RE_PDF_PEDIDO.match(nome)
+        if m and int(m.group(1)) == int(numero):
+            candidatos[int(m.group(2) or 1)] = nome
+    if not candidatos:
+        unico = pasta / f"pedido_{numero}.pdf"
+        try:
+            return unico if unico.exists() else None
+        except OSError:
+            return None
+    return pasta / candidatos[max(candidatos)]

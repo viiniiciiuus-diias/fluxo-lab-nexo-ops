@@ -1,7 +1,7 @@
 /* Mapa do estoque (26/11). Usa as cores do portal (portal.css) e funciona no tema claro e no escuro. */
-main.est { max-width: none; padding: 0; display: flex; min-height: 0; }
+main.est { max-width: none; padding: 0; display: flex; flex-direction: column; min-height: 0; }
 .est-app { --ciano: #2bb5c8; --roxo: #a371f7; --laranja: var(--ambar); --cheio: #20C5D8;
-  display: grid; grid-template-columns: 1fr 380px; width: 100%; height: calc(100dvh - 64px - 49px); min-height: 480px; }
+  display: grid; grid-template-columns: 1fr 380px; width: 100%; height: calc(100dvh - 64px - 49px - 37px); min-height: 480px; }
 html[data-tema="claro"] .est-app { --ciano: #0e8a9c; --roxo: #7c4dd6; --cheio: #0C6A78; }
 
 /* O portal desenha todo <button> com fundo azul-marinho e ciano inclinado (::before). Aqui os botões têm estilo próprio;
@@ -159,3 +159,35 @@ html[data-tema="claro"] .est-app { --ciano: #0e8a9c; --roxo: #7c4dd6; --cheio: #
 .est-origem { margin: 10px 0 4px; font-size: 14px; }
 .est-picking { margin: 6px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ambar); font-size: 13px; }
 @media (max-width: 420px) { .est-tres .est-grande { padding: 14px 4px; } .est-tres .est-grande b { font-size: 17px; } }
+/* 17/12: quantidade atual em destaque, entrada por caixas e prévia do saldo (para uso no dia a dia, no celular) */
+.est-item-q { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; min-width: 92px; }
+.est-item-q span, .est-item-q small { font-size: 11px; font-weight: 500; color: var(--fraco); }
+.est-item-q b { font-size: 26px; font-weight: 800; color: var(--texto); }
+.est-alterado { animation: est-pisca 1.2s ease-in-out 3; border-radius: 8px; }
+@keyframes est-pisca { 0%, 100% { background: transparent; } 50% { background: color-mix(in srgb, var(--verde) 28%, transparent); } }
+.est-card-item .q small { font-size: 11px; font-weight: 500; opacity: .75; }
+.est-saldo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; padding: 10px 12px;
+  border: 1px solid var(--linha-forte); border-radius: 10px; background: var(--asfalto); }
+.est-saldo span { font-size: 13px; color: var(--fraco); width: 100%; }
+.est-saldo b { font-size: 34px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.est-saldo small { font-size: 14px; color: var(--fraco); }
+.est-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.est-dupla input { font-size: 22px !important; font-weight: 700; text-align: center; }
+.est-modo { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0 2px; }
+.est-modo label { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--texto); }
+.est-modo input { width: 20px; height: 20px; }
+.est-sugestao { margin-top: 8px !important; }
+.est-total { margin: 12px 0 4px; padding: 12px; border-radius: 10px; border: 2px solid var(--linha-forte); }
+.est-total span { display: block; font-size: 13px; color: var(--fraco); }
+.est-total b { display: block; font-size: 30px; line-height: 1.15; font-weight: 800; font-variant-numeric: tabular-nums; }
+.est-total small { font-size: 14px; color: var(--fraco); }
+.est-total:has(b) { border-color: var(--verde); }
+.est-total-vazio { font-size: 13px; }
+.est-previa { margin: 6px 0; font-size: 15px; line-height: 1.5; }
+.est-previa b { font-size: 18px; }
+.est-campo-erro { display: block; margin-top: 4px; font-size: 13px; color: var(--ambar); }
+.est-campo-erro:empty { display: none; }
+.est-editor-botoes .est-pri { min-height: 48px; padding: 12px 20px; font-size: 15px; }
+.est-editor-botoes .est-pri:disabled { opacity: .45; cursor: not-allowed; }
+.est-sugestao[hidden], .est-app [hidden], .est-editor [hidden] { display: none !important; }
+.est-previa .seta { display: block; }

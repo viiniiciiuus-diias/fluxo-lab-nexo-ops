@@ -512,6 +512,27 @@ def condicoes_das_nfs(conn, sem_boleto_codigos=None):
 # "CX 1" (e não "Cx 01") porque é assim que a mensagem do grupo é lida e que o histórico já está gravado.
 CAIXAS = ["CX 1", "CX 2", "CX 3", "CX 4", "CX 10", "CX COQ", "CX 1 ANTIGA"]
 
+# 14/12 (usuário: "preciso do peso na ficha para facilitar no faturamento"). Regra já usada na cotação
+# (frete_analytics config.KG_POR_CAIXA) e conferida nas NFs reais: de 329 notas com peso desde 01/11, 293 têm peso
+# bruto = volumes x 9 kg (as outras são exceções: amostra, pallet, mercadoria fora de caixa). Peso líquido não: varia
+# pelo produto (é o Protheus que calcula).
+KG_POR_VOLUME = 9
+
+
+def peso_bruto(volumes):
+    """Peso bruto sugerido para a NF: volumes x KG_POR_VOLUME (None sem volumes)."""
+    try:
+        v = int(volumes)
+    except (TypeError, ValueError):
+        return None
+    return v * KG_POR_VOLUME if v > 0 else None
+
+
+def texto_peso(volumes):
+    """'153 kg (17 volumes x 9 kg)' ou '—'."""
+    kg = peso_bruto(volumes)
+    return f"{kg} kg ({int(volumes)} volume{'s' if int(volumes) > 1 else ''} x {KG_POR_VOLUME} kg)" if kg else "—"
+
 # 26/11 (usuário): transporte escolhido na Separação; vai para separacao_mensagens.envio (coluna "Transporte" do Faturar)
 # 26/11: + Retirada (cliente busca); + Correios (usuário, item 12)
 TRANSPORTES = ["NOSSO CARRO", "TRANSPORTADORA", "CORREIOS", "RETIRADA", "A DEFINIR"]
@@ -552,7 +573,7 @@ def nome_separador(nome):
     return " ".join(str(nome or "").split()).title() or None
 
 
-def separadores(conn):
+def separadores(conn, todos=False):
     """Nomes de quem já separou algum pedido (25/11: lista do campo "Quem separou"; nome novo digitado na tela entra
     aqui depois de gravado). Vem das anotações de caixas e das mensagens coladas no Faturar que estão valendo: um nome
     digitado errado sai da lista quando o lançamento é cancelado ou refeito com o nome certo."""
@@ -561,7 +582,67 @@ def separadores(conn):
     nomes = {nome_separador(r[0]) for r in conn.execute(
         "SELECT DISTINCT separador FROM separacao_mensagens WHERE desfeito_em IS NULL AND separador IS NOT NULL "
         "AND TRIM(separador) <> ''")}
-    return sorted(n for n in nomes if n)
+    escondidos = set() if todos else set(separadores_ocultos(conn))
+    return sorted(n for n in nomes if n and n not in escondidos)
+
+
+# 08/12 (usuário): tirar da lista dois nomes curtos (as mesmas pessoas já aparecem com o nome completo). O nome
+# vem do histórico das separações, que não se apaga: o nome só sai da LISTA do campo "Quem conferiu". Os lançamentos antigos
+# continuam com o nome que tinham. Tabela criada na 1ª vez com backup do banco antes; "Voltar para a lista" desfaz.
+TABELA_OCULTOS = "separadores_ocultos"
+
+
+def separadores_ocultos(conn):
+    """Nomes tirados da lista (não desfeitos)."""
+    if not _tem_tabela(conn, TABELA_OCULTOS):
+        return []
+    return sorted({r[0] for r in conn.execute(f"SELECT nome FROM {TABELA_OCULTOS} WHERE desfeito_em IS NULL")})
+
+
+def _preparar_ocultos(conn):
+    if _tem_tabela(conn, TABELA_OCULTOS):
+        return
+    import sqlite3
+    from pathlib import Path
+    conn.commit()                    # sem o commit, o backup da mesma conexão espera para sempre (lição de 02/12)
+    caminho = conn.execute("PRAGMA database_list").fetchone()[2]
+    if caminho:
+        destino = (Path(caminho).parent / "backups" /
+                   f"faturamento_antes_separadores_ocultos_{datetime.now():%Y%m%d_%H%M%S}.db")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        copia = sqlite3.connect(destino)
+        conn.backup(copia)
+        copia.close()
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS {TABELA_OCULTOS} (
+        id INTEGER PRIMARY KEY, nome TEXT NOT NULL, ocultado_em TEXT NOT NULL, ocultado_por TEXT NOT NULL DEFAULT '',
+        desfeito_em TEXT)""")
+    conn.commit()
+
+
+def ocultar_separadores(conn, nomes, por=""):
+    """Tira os nomes da lista do campo "Quem conferiu". Devolve os que saíram."""
+    nomes = [n for n in dict.fromkeys(nome_separador(x) for x in nomes) if n]
+    if not nomes:
+        return []
+    _preparar_ocultos(conn)
+    ja = set(separadores_ocultos(conn))
+    novos = [n for n in nomes if n not in ja]
+    conn.executemany(f"INSERT INTO {TABELA_OCULTOS} (nome, ocultado_em, ocultado_por) VALUES (?, ?, ?)",
+                     [(n, now_iso(), por or "") for n in novos])
+    conn.commit()
+    return novos
+
+
+def mostrar_separadores(conn, nomes):
+    """Volta os nomes para a lista (desfaz `ocultar_separadores`; a linha fica com `desfeito_em`)."""
+    if not _tem_tabela(conn, TABELA_OCULTOS):
+        return 0
+    n = 0
+    for nome in {nome_separador(x) for x in nomes} - {None}:
+        n += conn.execute(f"UPDATE {TABELA_OCULTOS} SET desfeito_em = ? WHERE nome = ? AND desfeito_em IS NULL",
+                          (now_iso(), nome)).rowcount
+    conn.commit()
+    return n
 
 
 def registrar_caixas(conn, numero, caixas, volumes, por="", agora=None, separador=None, envio=None):

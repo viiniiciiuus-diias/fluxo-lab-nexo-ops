@@ -14,10 +14,10 @@ freight https://nexo-ops-fretes.streamlit.app (free tiers: first visit may take 
 
 | System | What it does | Stack |
 | --- | --- | --- |
-| `analise_faturamento` | Reads Brazilian e-invoice XMLs (NF-e), cancellations, voided ranges, correction letters, order PDFs; builds a SQLite database and dashboards (revenue, sales, regions, data health, order-to-invoice flow) | Python, pandas, SQLite, Streamlit, Plotly |
+| `analise_faturamento` | Reads Brazilian e-invoice XMLs (NF-e), cancellations, voided ranges, correction letters, order PDFs; builds a SQLite database and dashboards (revenue, sales, regions, data health, order-to-invoice flow, order release, product mix with ABC curve, cancellations, customer returns, receivables, customer credit quality and a cross-filtering analytics hub) | Python, pandas, SQLite, Streamlit, Plotly |
 | `frete_analytics` | Freight quotes (message builder, responses, follow-ups), quote analysis, freight spreadsheet updater, delivery manifests, proof-of-delivery photos, delivery scheduling, carrier incidents | Python, pandas, SQLite, Streamlit, openpyxl, python-docx |
-| `portal` | Single entry point: login, role-based page permissions, tamper-evident audit log (HMAC chain), optional TOTP 2FA and a **3D warehouse map** | Flask, waitress, three.js |
-| `renomeador_notas` | Watches the download folder and renames/files invoices, XMLs, bank slips and orders by their content | Python, watchdog, PyMuPDF |
+| `portal` | Single entry point: login, role-based page permissions, tamper-evident audit log (HMAC chain), optional TOTP 2FA, a command-center home page, per-user color themes shared with the dashboards, a top module menu and a **3D warehouse map** (stock entry by boxes) | Flask, waitress, three.js |
+| `renomeador_notas` | Watches the download folder and renames/files invoices, XMLs, bank slips and orders by their content; splits batch-printed invoice and bank-slip PDFs into one file per invoice | Python, watchdog, PyMuPDF |
 
 ## Run it
 
@@ -36,7 +36,7 @@ Demo users `admin.demo`, `faturamento.demo`, `logistica.demo`, `estoque.demo`, `
   pivot tables; only empty cells are written, after a preview.
 - Portal security: scrypt passwords, lockout, idle/absolute session timeouts, CSRF, `__Host-` cookies, strict
   CSP, TOTP, HMAC-chained audit log; dashboards listen on 127.0.0.1 only behind Caddy `forward_auth`.
-- 497 automated tests plus a smoke test that opens all 27 dashboard pages (`demo/conferir_telas.py`).
+- 681 automated tests plus a smoke test that opens all 33 dashboard pages (`demo/conferir_telas.py`).
 - `demo/gerar_dados.py` creates a fake network share (≈2,100 NF-e XMLs over 12 months, PDFs, spreadsheets) and runs
   the system's **own importer**, so the database looks exactly like production.
 

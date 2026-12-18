@@ -21,7 +21,7 @@
       <select name="rua"><option value="">todas</option>
         {% for r in ruas %}<option value="{{ r }}"{% if rua == r %} selected{% endif %}>{{ r }}</option>{% endfor %}
       </select></label>
-    <label>Código ou produto <input type="search" name="busca" value="{{ busca }}" placeholder="ex.: PA01LUM.0001"></label>
+    <label>Código ou produto <input type="search" name="busca" value="{{ busca }}" placeholder="ex.: PA29LUM.0001"></label>
     <button type="submit" class="botao">Mostrar</button>
     <button type="button" class="botao" id="imprimir">Imprimir</button>
   </form>

@@ -6,6 +6,7 @@ também para outros PCs da rede, e só para quem tem a permissão
 quando e de qual computador. Desfazer não apaga: marca como desfeita.
 """
 import sys
+import zlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -21,11 +22,12 @@ recarregar_modulos_alterados()  # usa o código novo sem precisar reabrir o Fret
 from utils.portal import exigir_acesso  # noqa: E402
 exigir_acesso(__file__)  # login do portal: sem sessão ou sem permissão, para aqui
 
-from cotacao import atualizador, romaneio  # noqa: E402
+from cotacao import atualizador, registro, romaneio  # noqa: E402
 from utils.portal import ip_do_cliente, login_ligado, pode, usuario  # noqa: E402
 
 st.set_page_config(page_title="Saídas do dia", page_icon="🚚", layout="wide")
-st.title("Saídas do dia")
+from utils.visual import cabecalho  # noqa: E402  (14/12: cabeçalho comum dos dois painéis)
+cabecalho("Saídas do dia", "Saída e retorno dos romaneios e canhotos")
 
 pode_registrar = pode("registrar_saida")
 pode_canhoto = pode_registrar or pode("romaneio_nosso_carro")
@@ -150,6 +152,16 @@ with st.container(border=True):
         except Exception:
             with romaneio.conectar() as cc:
                 achados = romaneio.buscar_romaneios(cc, numero_busca)
+        # 08/12 (usuário): "procurar um para identificar o outro": NF digitada mostra o pedido, pedido mostra a NF
+        if numero_busca.strip().isdigit():
+            try:
+                with atualizador.conectar_faturamento() as cf, registro.conectar() as cr:
+                    ident = atualizador.texto_identificacao(
+                        atualizador.identificar_numero(cf, cr, int(numero_busca.strip())))
+            except Exception:      # banco do faturamento fora: segue só com a busca no romaneio
+                ident = []
+            for linha_id in ident:
+                st.markdown(f"🔎 {linha_id}")
         if not numero_busca.strip().isdigit():
             st.warning("Digite só o número.")
         elif not achados:
@@ -207,6 +219,11 @@ else:
                     & lista["transportadora"].map(romaneio.eh_nosso_carro)]
     st.caption(f"{len(faltam)} aguardando saída · {len(rodando)} nosso carro na rua (falta o retorno)"
                + ("" if situacao == "pendentes" else f" · {len(lista) - len(faltam) - len(rodando)} concluídos"))
+# 11/12 (usuário): confirmação da saída gravada (a linha some/fecha; sem isto parecia que o botão não funcionou)
+_aviso_saida = st.session_state.pop("sai_aviso", None)
+if _aviso_saida:
+    st.success(_aviso_saida)
+    st.toast(_aviso_saida)
 
 # 13/11 (velocidade): cada romaneio roda sozinho (fragmento). Abrir canhotos ou
 # marcar uma NF de um romaneio não refaz a página toda. Gravou algo: a página
@@ -271,7 +288,7 @@ def cartao(r):
                     notas_c = romaneio.notas_do_romaneio(cc, r.id)
                 nfs_c = [int(n) for n in notas_c["nf"]]
                 com_cod = [n for n in nfs_c if n in codigos]
-                with c1.expander(f"Rastreio dos Correios ({len(com_cod)} de {len(nfs_c)})"):
+                with c1.expander(f"Rastreio dos Correios ({len(com_cod)} de {len(nfs_c)})", key=f"exp_sai_rastreio_{r.id}", on_change="rerun"):
                     for n in nfs_c:
                         if n in codigos:
                             st.markdown(f"NF {n}: `{codigos[n]}`")
@@ -292,7 +309,7 @@ def cartao(r):
                 pendente = [int(n) for n in notas_rom.loc[notas_rom["nao_entregue_em"].isna(), "nf"]]
                 rot_ne = "Não entregues" + (f" ({len(voltou)}: {', '.join(str(int(n)) for n in voltou['nf'])})"
                                             if not voltou.empty else "")
-                with c1.expander(rot_ne):
+                with c1.expander(rot_ne, key=f"exp_sai_nao_entregues_{r.id}", on_change="rerun"):
                     st.caption("A NF marcada volta para a lista do próximo romaneio. Vale também na página "
                                "Romaneio de entrega (é o mesmo registro).")
                     sel_ne = st.multiselect("NFs que voltaram", pendente, key=f"ne_{r.id}")
@@ -323,7 +340,7 @@ def cartao(r):
                 faltando = [n for n in nfs if n in sem and n not in ja]
                 titulo = f"Canhotos assinados ({len(feitos)} de {len(nfs)})" + (
                     f" · {len(faltando)} sem canhoto" if faltando else "")
-                with c1.expander(titulo):
+                with c1.expander(titulo, key=f"exp_sai_canhotos_{r.id}", on_change="rerun"):
                     nf_c = st.selectbox("NF", nfs, key=f"cnf_{r.id}",
                                         format_func=lambda n: f"{n}" + (" ✅ já tem" if n in ja else
                                                                        (" ⚠️ sem canhoto" if n in sem else "")))
@@ -368,6 +385,11 @@ def cartao(r):
                         with romaneio.conectar() as cc:
                             romaneio.registrar_saida(cc, r.id, datetime.combine(dia_saida, hora), quem,
                                                      ip_do_cliente())
+                        # 11/12 (usuário): depois de gravar, a linha escolhida fecha (a tabela guarda a POSIÇÃO
+                        # da linha; o romaneio saía da lista e a mesma posição abria o romaneio seguinte)
+                        st.session_state["sai_aviso"] = (f"Saída do romaneio nº {r.id} ({r.transportadora}) "
+                                                         f"registrada: {dia_saida:%d/%m} {hora:%H:%M}.")
+                        st.session_state["sai_tabela_n"] = st.session_state.get("sai_tabela_n", 0) + 1
                         st.rerun()
                     except ValueError as erro:
                         st.error(str(erro))
@@ -396,7 +418,10 @@ else:
         "Canhotos": [f"{canh.get(int(i), (0, 0))[0]} de {canh.get(int(i), (0, 0))[1]}" for i in lista["id"]],
     })
     escolha = st.dataframe(tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-                           key="sai_tabela", column_config={
+                           # 11/12 (usuário): a chave muda quando a lista muda ou uma saída é gravada, e a seleção
+                           # antiga (guardada pela posição da linha) não abre outro romaneio
+                           key=f"sai_tabela_{st.session_state.get('sai_tabela_n', 0)}_"
+                               f"{zlib.crc32(','.join(map(str, lista['id'])).encode()):x}", column_config={
                                "Nº": st.column_config.NumberColumn(format="%d"),
                                "Dia": st.column_config.DateColumn(format="DD/MM/YYYY")})
     linhas_sel = escolha.selection.rows if escolha and escolha.selection else []

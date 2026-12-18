@@ -27,13 +27,20 @@ from utils.operation_pages import moeda  # noqa: E402
 from utils.paths import DB_PATH  # noqa: E402
 from utils.pendencias import ARQUIVO_CONDICOES  # noqa: E402
 from utils.saude import ler_condicoes_sem_boleto  # noqa: E402
-from utils.portal import abas_da_pagina, pode, usuario  # noqa: E402
-from utils.ui import inject_card_css, metric_card, page_header  # noqa: E402
+from utils.portal import abas_da_pagina, abas_liberadas, pode, usuario  # noqa: E402
+from utils.ui import cards_de_estado, inject_card_css, metric_card, page_header  # noqa: E402
 
 st.set_page_config(page_title="Faturar", page_icon="🧾", layout="wide")
 inject_card_css()
-page_header("Faturar", "Pedidos liberados pela logística para faturar, fila de download e o pedido inteiro "
-            "(PDF, separação, cotação e NF) sem trocar de página.", "Análise Faturamento")
+ATUALIZAR_S = 30   # segundos entre as atualizações das listas (ver o comentário de 25/11 mais abaixo)
+
+# 14/12 (piloto da revisão de UX): cabeçalho de uma linha e aviso de liberados em linha (não cobre a tabela)
+page_header("Faturar", "Pedidos liberados para faturar, fila do robô e a ficha inteira do pedido (PDF, separação, "
+            "cotação e NF).", compacto=True,
+            direita=lambda: st.button("Ler NFs novas", key="fat_atualizar", type="primary", icon=":material/sync:",
+                                      width="stretch",
+                                      help=f"Lê agora os XMLs novos da TEMP BKP e relê as listas. Sem clicar, a importação "
+                                           f"roda a cada 5 minutos e as listas se atualizam a cada {ATUALIZAR_S} s."))
 
 pode_gravar = pode("separar_pedidos") or esta_maquina()
 quem = (usuario() or {}).get("login", "") or "este computador"
@@ -44,116 +51,14 @@ for k in ("fat_msg", "fat_erro"):
         (st.success if k == "fat_msg" else st.error)(st.session_state.pop(k))
 
 
-def conectar_leitura():
-    return closing(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30))
-
-
-# 25/11 (usuário: "eles podem liberar e não aparecer pra mim"): as listas de pedidos se atualizam sozinhas a cada
-# ATUALIZAR_S segundos (st.fragment: só esse pedaço da página roda de novo; a mensagem que está sendo colada e a
-# ficha não são interrompidas) e o botão "Atualizar agora" refaz a página inteira. Leitura ~0,25 s.
-ATUALIZAR_S = 30
+# 14/12: as leituras e a montagem das listas foram para utils/etapas_faturar.py (a tela inicial do portal usa as mesmas)
+from utils.etapas_faturar import (conectar_leitura, ler_agendamentos, ler_datas_agendamento,  # noqa: E402
+                                  ler_esperando_agendamento, ler_obs, montar_etapas)
+from utils.etapas_faturar import ler_dados as _ler_dados  # noqa: E402
 
 
 def ler_dados():
-    with conectar_leitura() as conn:
-        return (sep._tem_tabela(conn, "separacao_mensagens"), sep.quadro(conn, hoje, tc.provaveis(conn, hoje)),
-                sep.mensagens(conn), sep.condicoes_dos_pedidos(conn, ler_condicoes_sem_boleto(ARQUIVO_CONDICOES)),
-                sep.eventos(conn))
-
-
-def ler_obs():
-    """02/12: observações das mensagens de liberação ({pedido: [texto]}), só leitura."""
-    with conectar_leitura() as conn:
-        return fila_p.observacoes(conn)
-
-
-def ler_agendamentos(quadro):
-    """03/12: {pedido: texto} do agendamento dos pedidos da Bazar Estrela (cotacoes.db só leitura; sem o banco, vazio)."""
-    linhas = [(p, c, n) for p, c, n in zip(quadro["pedido"], quadro.get("cnpj", [None] * len(quadro)),
-                                           quadro.get("nf", [None] * len(quadro)))]
-    try:
-        cf = avisos_frete.conectar_frete_ro()
-        if cf is None:
-            return avisos_frete.agendamento_dos_pedidos(None, linhas)
-        with cf as conn_frete:
-            return avisos_frete.agendamento_dos_pedidos(conn_frete, linhas)
-    except sqlite3.Error:
-        return {}
-
-
-def ler_datas_agendamento(quadro):
-    """07/12: {pedido: "AAAA-MM-DD"} da data combinada na página Agendamentos (cotacoes.db só leitura)."""
-    linhas = [(p, c, n) for p, c, n in zip(quadro["pedido"], quadro.get("cnpj", [None] * len(quadro)),
-                                           quadro.get("nf", [None] * len(quadro)))]
-    try:
-        cf = avisos_frete.conectar_frete_ro()
-        if cf is None:
-            return {}
-        with cf as conn_frete:
-            return avisos_frete.datas_dos_pedidos(conn_frete, linhas)
-    except sqlite3.Error:
-        return {}
-
-
-def ler_esperando_agendamento():
-    """03/12: {pedido: {...}} dos pedidos marcados "aguardando agendamento" (só leitura)."""
-    with conectar_leitura() as conn:
-        return ag_esp.ativos(conn)
-
-
-def montar_etapas(quadro, msgs, condicoes, ev, obs=None, agend=None, esperando=None, datas=None, dia=None):
-    """(q, separados, prontos, aguardando, faturados_hoje, esperando_agendamento, agendados_depois) com tipo, envio, caixas,
-    condição e quem separou. 03/12: pedido marcado "aguardando agendamento" e ainda sem data sai das outras listas e vai
-    para a penúltima. 07/12: pedido com entrega a mais de `ag_esp.DIAS_ANTES` dias úteis sai das listas até a véspera
-    (última lista); `datas` = {pedido: data} da página Agendamentos, `dia` = hoje (testes)."""
-    dia = dia or hoje
-    info = pd.DataFrame([{"pedido": p, "tipo_msg": m["tipo"], "envio": m["envio"], "caixas": m["caixas"],
-                          "volumes": m["volumes"], "separador": m["separador"]} for p, m in msgs.items()],
-                        columns=["pedido", "tipo_msg", "envio", "caixas", "volumes", "separador"])
-    q = quadro.merge(info, on="pedido", how="left")
-    q["tipo"] = q["tipo_msg"].fillna(q["tipo_envio"]).fillna("—")
-    q["envio"] = q["envio"].fillna(q["tipo_envio"].where(q["tipo_envio"].isin(["NOSSO CARRO", "TRANSPORTADORA"])))
-    q["data_nf"] = pd.to_datetime(q["data_nf"], errors="coerce")
-    # 24/11: condição de pagamento e se gera boleto (regra da Saúde dos dados)
-    q["condicao"] = q["pedido"].map(lambda p: condicoes.get(int(p), ("", None))[0] or "não lida")
-    q["boleto"] = q["pedido"].map(lambda p: {True: "gera boleto", False: "sem boleto", None: "?"}[
-        condicoes.get(int(p), ("", None))[1]])
-    # separação anotada na página Separação de pedidos (sem mensagem colada): mostra quem anotou
-    # 26/11 (usuário): coluna CNPJ (do PDF do pedido) no lugar de Tipo, formatado 00.000.000/0000-00
-    q["cnpj_fmt"] = q["cnpj"].fillna("").astype(str).map(
-        lambda c: f"{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}" if len(c) == 14 and c.isdigit() else c)
-    q["envio"] = q["envio"].fillna("A DEFINIR")
-    q["caixas"] = q["caixas"].fillna("")                                # sem caixas: vazio, não "None"
-    q["volumes"] = pd.to_numeric(q["volumes"], errors="coerce").astype("Int64")
-    q["separador"] = q["separador"].fillna(q["pedido"].map(
-        lambda p: (ev.get(int(p), {}).get(sep.FIM) or {}).get("por") or None))
-    # 02/12 (usuário): observação da mensagem de liberação ("Obs faturamento: Cliente Suframa", "faturar só dia 07/12")
-    q["obs"] = q["pedido"].map(lambda p: " · ".join((obs or {}).get(int(p), [])))
-    # 03/12 (usuário): só Bazar Estrela: data do agendamento (ou "A agendar"); outros clientes ficam em branco
-    q["agendamento"] = q["pedido"].map(lambda p: (agend or {}).get(int(p), ""))
-    # 03/12 (usuário): "aguardando agendamento" -> com a data (gravada aqui ou na página Agendamentos) volta para a lista
-    esp = esperando or {}
-
-    def _txt(p, t):
-        a = esp.get(int(p))
-        if a is None or (not a.get("data_agendada") and str(t).startswith("📅")):
-            return t
-        return ag_esp.texto(a)
-    q["agendamento"] = [_txt(p, t) for p, t in zip(q["pedido"], q["agendamento"])]
-    q["marcado_ag"] = pd.to_datetime(q["pedido"].map(lambda p: (esp.get(int(p)) or {}).get("marcado_em")), errors="coerce")
-    q["espera_ag"] = (q["pedido"].map(lambda p: int(p) in esp).astype(bool)
-                      & ~q["agendamento"].astype(str).str.startswith("📅") & q["situacao"].ne(sep.FATURADO))
-    # 07/12 (usuário): agendados só aparecem DIAS_ANTES dias úteis antes da entrega (a data gravada aqui vale mais que a
-    # da página Agendamentos, como no texto da coluna)
-    q["data_ag"] = [ag_esp._dia((esp.get(int(p)) or {}).get("data_agendada")) or ag_esp._dia((datas or {}).get(int(p)))
-                    for p in q["pedido"]]
-    q["aparece_em"] = q["data_ag"].map(ag_esp.aparece_em)
-    q["depois"] = (q["data_ag"].map(lambda d: ag_esp.cedo_demais(d, dia)).astype(bool) & ~q["espera_ag"]
-                   & q["situacao"].ne(sep.FATURADO))
-    livre = q[~q["espera_ag"] & ~q["depois"]]
-    return (q, livre[livre["situacao"].isin([sep.SEPARADO, sep.EM_SEPARACAO])], livre[livre["situacao"] == sep.NO_FATURAMENTO],
-            livre[livre["situacao"] == sep.AGUARDANDO], q[(q["situacao"] == sep.FATURADO) & (q["data_nf"].dt.date == dia)],
-            q[q["espera_ag"]], q[q["depois"]])
+    return _ler_dados(hoje)
 
 
 tem_tabela, quadro, msgs, condicoes, ev = ler_dados()
@@ -165,9 +70,8 @@ tem_tabela, quadro, msgs, condicoes, ev = ler_dados()
 # 30/11 (usuário: "mesmo com as notas já faturadas e no temp, ainda consta em prontos para faturar"): o botão só relia o
 # banco, e a NF só entra no banco quando a importação lê o XML da TEMP BKP (sozinha a cada 5 min). Agora o botão roda a
 # importação na hora (a mesma, com trava própria: se a automática estiver rodando, só avisa), como o Atualizar do Romaneio.
-if st.button("🔄 Atualizar agora (ler as NFs novas)", key="fat_atualizar",
-             help=f"Lê agora os XMLs novos da TEMP BKP e relê as listas. Sem clicar, a importação roda a cada 5 minutos e "
-                  f"as listas se atualizam a cada {ATUALIZAR_S} s."):
+# 14/12 (piloto UX): o botão foi para a linha do título ("Ler NFs novas"); aqui só trata o clique
+if st.session_state.get("fat_atualizar"):
     from scripts.importar_incremental import ImportacaoEmAndamento, executar
     with st.spinner("Lendo as NFs novas..."):
         try:
@@ -191,7 +95,8 @@ if _imp:
     else:
         st.warning(f"A leitura das NFs não terminou: {_imp.get('mensagem') or _imp['situacao']}")
 # 03/12 (usuário): só as abas liberadas no perfil (sub-liberação; sem nenhuma marcada, todas)
-topo = abas_da_pagina("Faturar", [("pedidos", "Pedidos"), ("fila", "Fila de pedidos"), ("controle", "Controle")])
+topo = abas_da_pagina("Faturar", [("pedidos", "Pedidos"), ("fila", "Fila de pedidos"), ("controle", "Controle"),
+                                   ("robo", "Funcionário e influencer")])   # 10/12: robô de faturamento, Etapa 1
 
 if "pedidos" in topo:
     with topo["pedidos"]:
@@ -204,20 +109,23 @@ if "pedidos" in topo:
             q, separados, prontos, aguardando, faturados_hoje, esperando_ag, depois_ag = montar_etapas(
                 quadro_f, msgs_f, cond_f, ev_f, ler_obs(), ler_agendamentos(quadro_f), ler_esperando_agendamento(),
                 ler_datas_agendamento(quadro_f))
-            st.caption(f"Listas atualizadas às {datetime.now():%H:%M:%S} · atualizam sozinhas a cada {ATUALIZAR_S} s.")
-            c = st.columns(5)
-            with c[4]:
-                metric_card("Aguardando agendamento", len(esperando_ag),
-                            "prontos, esperando a data (Bazar Estrela)"
-                            + (f" · {len(depois_ag)} agendado(s) para depois" if len(depois_ag) else ""))
-            with c[0]:
-                metric_card("Separados", len(separados), "aguardando liberar para faturar")
-            with c[1]:
-                metric_card("Prontos para faturar", len(prontos), "liberados, esperando a NF")
-            with c[2]:
-                metric_card("Faturados hoje", len(faturados_hoje), "NF emitida hoje")
-            with c[3]:
-                metric_card("Aguardando separação", len(aguardando), "liberados, separação não lançada")
+            l1, l2 = st.columns([3, 2], vertical_alignment="center")
+            l1.caption(f"Listas atualizadas às {datetime.now():%H:%M:%S} · atualizam sozinhas a cada {ATUALIZAR_S} s. "
+                       "Clique num card para ver a lista.")
+            _tipos = sorted(t for t in q["tipo"].dropna().unique() if t != "—")
+            filtro = l2.multiselect("Tipo", _tipos, placeholder="Tipo: todos", key="fat_tipos", label_visibility="collapsed")
+            # 14/12 (piloto UX): os cards são o seletor da lista (no lugar das 5 abas), na ordem do caminho do pedido.
+            # Só os liberados no perfil (mesma sub-liberação das abas). Acende em âmbar o que pede ação.
+            ETAPAS = [("aguardando_separacao", "Aguardando separação", len(aguardando), "liberados, separação não lançada", "neutro"),
+                      ("separados", "Separados", len(separados), "falta liberar para faturar", "atencao"),
+                      ("prontos", "Prontos para faturar", len(prontos), "liberados, esperando a NF", "atencao"),
+                      ("aguardando_agendamento", "Aguardando agendamento", len(esperando_ag),
+                       "esperando a data (Bazar Estrela)" + (f" · {len(depois_ag)} para depois" if len(depois_ag) else ""), "neutro"),
+                      ("faturados_hoje", "Faturados hoje", len(faturados_hoje), "NF emitida hoje", "ok")]
+            liberadas = {c for c, _ in abas_liberadas("Faturar", [(e[0], e[1]) for e in ETAPAS])}
+            escolha_etapa = cards_de_estado(
+                "fat_estado", [{"chave": k, "rotulo": r, "valor": v, "apoio": a, "estado": e}
+                               for k, r, v, a, e in ETAPAS if k in liberadas], padrao="prontos")
 
             # 30/11 (usuário): pedido de transportadora para faturar -> ir direto para a cotação, com a mensagem pronta
             ver_cot = pode("fretes/Cotacoes")
@@ -240,8 +148,6 @@ if "pedidos" in topo:
                         botoes[i % len(botoes)].link_button(f"Cotar {int(r['pedido'])} · {cliente}",
                                                             r["cotacao"].split("#")[0], width="stretch")
 
-            tipos = sorted(t for t in q["tipo"].dropna().unique() if t != "—")
-            filtro = st.multiselect("Tipo", tipos, placeholder="todos os tipos", key="fat_tipos")
 
 
             def COL_AG(df):
@@ -282,9 +188,10 @@ if "pedidos" in topo:
                 "nf": st.column_config.NumberColumn("NF", format="%d"),
                 "valor_pedido": st.column_config.NumberColumn("Valor", format="R$ %.2f"),
                 "condicao": "Condição de pagamento", "boleto": "Boleto",
-                "obs": st.column_config.TextColumn("⚠️ Obs. da liberação", width="medium",
-                                                   help="Texto que veio junto na mensagem de liberação do pedido (ex.: "
-                                                        "\"Obs faturamento: Cliente Suframa\", \"faturar só dia 07/12\")."),
+                "obs": st.column_config.TextColumn("⚠️ Observação", width="medium",
+                                                   help="Observações do pedido ainda não resolvidas: a da mensagem de liberação "
+                                                        "e as registradas na ficha (Faturar ou Consulta de pedido). Abra a "
+                                                        "ficha para ler quem registrou e quando."),
                 "agendamento": st.column_config.TextColumn(
                     "📅 Agendamento", help="Só Bazar Estrela: data combinada (página Agendamentos do Frete Analytics) ou "
                                           "\"A agendar\". Outros clientes ficam em branco."),
@@ -293,12 +200,8 @@ if "pedidos" in topo:
                     help="Pedido de transportadora: \"🚚 Cotar\" abre a Cotação com a mensagem pronta (caixas e volumes da "
                          "separação). Já cotado: abre a cotação."),
             }
-            # 25/11: nomes fixos + chave, para a aba aberta continuar aberta quando a lista se atualiza (os números
-            # ficam nos cards acima)
-            abas = abas_da_pagina("Faturar", [("separados", "Separados"), ("prontos", "Prontos para faturar"),
-                                              ("aguardando_agendamento", "Aguardando agendamento"),
-                                              ("faturados_hoje", "Faturados hoje"), ("aguardando_separacao", "Aguardando separação")],
-                                  key="fat_abas_etapas")
+            # 14/12: a lista escolhida no card (antes, 5 abas com a chave fat_abas_etapas)
+            abas = {escolha_etapa: st.container()} if escolha_etapa else {}
 
             if "separados" in abas:
                 with abas["separados"]:
@@ -328,6 +231,15 @@ if "pedidos" in topo:
                     if df.empty:
                         st.caption("Nenhum pedido liberado esperando a NF.")
                     else:
+                        # 16/12 (usuário): observação que exige atenção em destaque na lista dos liberados para faturar
+                        from utils import observacoes_pedido as _op
+                        with conectar_leitura() as _c:
+                            _ab = _op.abertas(_c, df["pedido"])
+                        _at = {p: [o for o in l if o["atencao"]] for p, l in _ab.items()}
+                        _at = {p: l for p, l in _at.items() if l}
+                        if _at:
+                            st.error("⚠️ **Pedidos liberados com observação: leia antes de faturar**  \n" + "  \n".join(
+                                f"**{p}** · " + " / ".join(o["texto"] for o in l) for p, l in sorted(_at.items())))
                         st.dataframe(df[["pedido", "cliente", "obs"] + COL_AG(df) + ["cnpj_fmt", "envio", "cotacao", "caixas", "volumes", "separador", "entregue",
                                          "valor_pedido",
                                          "condicao", "boleto"]],
@@ -432,7 +344,7 @@ if "pedidos" in topo:
         escolha = f1.selectbox("Pedido da lista", opcoes, index=None, placeholder="escolha um pedido", key="fat_ficha_lista",
                                format_func=lambda p: f"{p} · {nomes_ficha.get(int(p), '')}")
         if "fat_ficha_num" not in st.session_state and str(st.query_params.get("numero", "")).isdigit():
-            st.session_state["fat_ficha_num"] = str(st.query_params["numero"])   # Faturar?numero=396626
+            st.session_state["fat_ficha_num"] = str(st.query_params["numero"])   # Faturar?numero=900626
         digitado = f2.text_input("ou digite o número do pedido/NF", key="fat_ficha_num")
         numero = digitado.strip() or (str(escolha) if escolha else "")
 
@@ -452,6 +364,23 @@ if "pedidos" in topo:
                 if ie_sit == consulta.IE_VAZIO:
                     st.error("⚠️ **Pedido sem I.E.**: o campo I.E. está vazio no pedido. Confira com o vendedor/cadastro "
                              "(número ou ISENTO) antes de faturar.")
+                if n:           # 11/12: liberação pelo portal (urgente e ciente da logística)
+                    from utils import liberacoes as lib_
+                    with conectar_leitura() as conn:
+                        _l = lib_.lista(conn)
+                    _l = _l[_l["numero"] == int(n)]
+                    if not _l.empty:
+                        _r = _l.iloc[0]
+                        _txt = (f"Liberado em {pd.Timestamp(_r['liberado_em']):%d/%m %H:%M} por {_r['liberado_por'] or '?'} · "
+                                + (f"logística ciente às {pd.Timestamp(_r['ciente_em']):%d/%m %H:%M} ({_r['ciente_por']})"
+                                   if pd.notna(_r["ciente_em"]) else "logística ainda sem ciente"))
+                        with conectar_leitura() as conn:
+                            _txt += lib_.texto_complemento(_r.to_dict(), lib_.complementos(conn).get(int(n)))
+                        (st.error if _r["urgente"] else st.caption)(("🔴 **URGENTE** · " if _r["urgente"] else "🚦 ") + _txt)
+                if n:           # 16/12 (usuário): observações do pedido (mesma tabela da Consulta de pedido), no topo
+                    from utils import tela_observacoes
+                    tela_observacoes.painel(n, quem, pode_gravar, chave=f"fat_obs_{n}",
+                                            liberado=situacao == sep.NO_FATURAMENTO)
                 c = st.columns(4)
                 with c[0]:
                     metric_card("Pedido", n or "—", (ped or {}).get("cliente") or "")
@@ -469,7 +398,7 @@ if "pedidos" in topo:
                 if ped:     # 01/12 (usuário): CNPJ e I.E. lado a lado, logo abaixo dos cartões
                     from utils.copiar import bloco_cliente
                     bloco_cliente(consulta.so_digitos(ped.get("cnpj")), ped.get("ie"), ie_sit, ped.get("cep"),
-                                  ped.get("cep_ok"), OBS.get(int(n), []) if n else [])
+                                  ped.get("cep_ok"), [])   # 16/12: observações no painel do topo da ficha
 
                 e, d = st.columns([3, 2])
                 with e:
@@ -497,9 +426,13 @@ if "pedidos" in topo:
                             ("Conferiu", m["separador"] or "—"), ("Dia", pd.Timestamp(m["dia"]).strftime("%d/%m/%Y")),
                             ("Horário", f"{m['inicio']}-{m['fim']}" if m["inicio"] else "—"), ("Ordem", m["ordem"] or "—"),
                             ("Caixas", m["caixas"] or "—"), ("Volumes", m["volumes"] if m["volumes"] is not None else "—"),
+                            ("Peso bruto", f"{sep.peso_bruto(m['volumes'])} kg" if sep.peso_bruto(m["volumes"]) else "—"),   # 14/12 (usuário): volumes x 9 kg
                             ("Liberado para faturamento", pd.Timestamp(linha["entregue"]).strftime("%d/%m %H:%M")
                              if linha is not None and pd.notna(linha["entregue"]) else "não"),
                         ], columns=["Campo", "Valor"]).astype({"Valor": str}), hide_index=True, width="stretch")
+                        if sep.peso_bruto(m["volumes"]):
+                            st.caption(f"Peso bruto = {sep.texto_peso(m['volumes'])}, a mesma regra da cotação. Confira "
+                                       "se o pedido tiver pallet, amostra ou mercadoria fora de caixa.")
                         if nfs and m["volumes"] and nfs[0].get("volumes") and int(nfs[0]["volumes"]) != int(m["volumes"]):
                             st.warning(f"Volumes: mensagem do grupo {m['volumes']} x NF {int(nfs[0]['volumes'])}.")
                     else:
@@ -514,7 +447,8 @@ if "pedidos" in topo:
                     resp = [p for p in props if p["situacao"] == "respondeu"]
                     st.markdown("**Cotação**")
                     if resp:
-                        st.dataframe(pd.DataFrame([{"Transportadora": p["transportadora"], "Valor": p["valor"],
+                        st.dataframe(pd.DataFrame([{"Escolhida": "✅" if p.get("escolhida") else "",   # 15/12
+                                                    "Transportadora": p["transportadora"], "Valor": p["valor"],
                                                     "Prazo (dias)": p["prazo"]} for p in resp]), hide_index=True,
                                      width="stretch", column_config={"Valor": st.column_config.NumberColumn(format="R$ %.2f")})
                     else:
@@ -523,8 +457,10 @@ if "pedidos" in topo:
                     if cot or (n and (consulta.vai_por_transportadora(r) or (m or {}).get("envio") == "TRANSPORTADORA")):
                         # 30/11: sem cotação, abre a Cotação nova já com o pedido (mensagem pronta pela separação)
                         destino = (f"/fretes/Cotacoes?aba=aberto&pedido={n}" if cot else f"/fretes/Cotacoes?aba=nova&pedido={n}")
-                        texto = (f"🚚 Abrir a cotação ({cot['situacao']}, {cot['responderam']} de {cot['pedidas']} "
-                                 f"responderam)" if cot else "🚚 Cotar este pedido (mensagem pronta)")
+                        _esc = next((p["transportadora"] for p in resp if p.get("escolhida")), None)   # 15/12
+                        texto = ((f"🚚 Abrir a cotação (escolhida: {_esc})" if _esc and cot else
+                                  f"🚚 Abrir a cotação ({cot['situacao']}, {cot['responderam']} de {cot['pedidas']} "
+                                  f"responderam)") if cot else "🚚 Cotar este pedido (mensagem pronta)")
                         if pode("fretes/Cotacoes"):
                             st.markdown(f'<a href="{destino}" target="_self">{texto}</a>', unsafe_allow_html=True)
                     if nfs:
@@ -543,25 +479,45 @@ if "pedidos" in topo:
                     if n is not None and situacao == sep.ENCERRADO and linha is not None:
                         st.info(f"Pedido cancelado/encerrado: {linha['motivo_encerrado']}. Para desfazer: aba Controle > "
                                 "Pedidos sem NF > Encerrar ou reabrir.")
-                    elif n is not None and situacao not in (sep.FATURADO, sep.ENCERRADO, "faturado") and esta_maquina():
-                        with st.expander("❌ Cancelar este pedido (cancelado ou substituído por outro)"):
-                            with st.form(f"fat_cancelar_{n}", enter_to_submit=False):
-                                subst = st.text_input("Substituído pelos pedidos (opcional)",
-                                                      placeholder="ex.: 403774, 403779",
-                                                      help="Os pedidos novos entram na Fila de pedidos e o robô baixa o PDF.")
-                                motivo_c = st.text_input("Motivo (opcional)", placeholder="ex.: cliente dividiu o pedido")
-                                if st.form_submit_button("Cancelar o pedido", type="primary"):
-                                    with closing(get_connection()) as conn_rw:
-                                        novos = sep.cancelar_pedido(conn_rw, n, motivo_c, subst, quem)
-                                    st.session_state["fat_msg"] = (
-                                        f"Pedido {n} cancelado" + (f"; {', '.join(map(str, novos))} na Fila de pedidos "
-                                                                   "para o robô baixar" if novos else "") + ".")
-                                    st.rerun()
+                    elif n is not None and situacao not in (sep.FATURADO, sep.ENCERRADO, "faturado"):
+                        # 10/12 (usuário: 900341, NF 281180 cancelada e sem entrega): a NF do pedido no Protheus foi
+                        # cancelada -> o pedido volta para a lista; avisa e já deixa a caixa de cancelar aberta.
+                        from utils import nf_protheus as _nfp
+                        with conectar_leitura() as conn:
+                            sem_efeito = _nfp.nf_sem_efeito(conn, n)      # cancelada ou inutilizada (10/12)
+                        nf_canc = sem_efeito[0] if sem_efeito else None
+                        if sem_efeito:
+                            st.warning(f"A NF {sem_efeito[0]} deste pedido foi **{sem_efeito[1]}**. Se o pedido vai ser "
+                                       "faturado de novo, espere a NF nova; se não vai ter entrega, cancele o pedido abaixo.")
+                        if not esta_maquina():
+                            st.caption("❌ Cancelar o pedido: só no computador do faturamento.")
+                        else:
+                            with st.expander("❌ Cancelar este pedido (cancelado, NF cancelada sem entrega, ou substituído "
+                                             "por outro)", key=f"exp_fat_cancelar_{n}", on_change="rerun",
+                                             expanded=bool(nf_canc)):
+                                with st.form(f"fat_cancelar_{n}", enter_to_submit=False):
+                                    subst = st.text_input("Substituído pelos pedidos (opcional)",
+                                                          placeholder="ex.: 403774, 403779",
+                                                          help="Os pedidos novos entram na Fila de pedidos e o robô baixa o PDF.")
+                                    motivo_c = st.text_input("Motivo (opcional)", placeholder="ex.: cliente dividiu o pedido")
+                                    if st.form_submit_button("Cancelar o pedido", type="primary"):
+                                        with closing(get_connection()) as conn_rw:
+                                            novos = sep.cancelar_pedido(conn_rw, n, motivo_c, subst, quem)
+                                        st.session_state["fat_msg"] = (
+                                            f"Pedido {n} cancelado" + (f"; {', '.join(map(str, novos))} na Fila de pedidos "
+                                                                       "para o robô baixar" if novos else "") + ".")
+                                        st.rerun()
 
 if "fila" in topo:
     with topo["fila"]:
         # 25/11 (item 4 da lista): a página Fila de pedidos virou esta aba (robô, conferência, colar, influencer)
         tela_fila.mostrar()
+
+if "robo" in topo:
+    with topo["robo"]:
+        # 10/12 (usuário aprovou em 09/12): Etapa 1 do robô de faturamento, fases 1a (lista) e 1b (ensaio, sem nota)
+        from utils import tela_robo_faturar
+        tela_robo_faturar.mostrar(quem)
 
 if "controle" in topo:
     with topo["controle"]:

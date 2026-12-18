@@ -20,6 +20,7 @@ st.set_page_config(page_title="Financeiro", page_icon="💰", layout="wide")
 
 from utils import consulta, financeiro as F, financeiro_db as FDB, planilha_financeiro as PF, saude  # noqa: E402
 from utils import vendedores as V  # noqa: E402
+from utils import vendas_condicao as VC  # noqa: E402
 from utils import liquidados_banco as LB  # noqa: E402
 from utils.acesso import esta_maquina  # noqa: E402
 from utils.db import get_connection  # noqa: E402
@@ -161,6 +162,19 @@ def _periodo(ini, fim):
     st.session_state["fin_per_inicio"], st.session_state["fin_per_fim"] = ini, fim
 
 
+def cond_rotulo(nf):
+    """Condição de pagamento da NF para o filtro (16/12)."""
+    try:
+        c = cond_nfs.get(int(nf))
+    except (TypeError, ValueError):
+        c = None
+    if c is None:
+        return VC.SEM_PEDIDO
+    return VC.sem_codigo(c[0]) or VC.NAO_LIDA
+
+
+COND_OPCOES = sorted({cond_rotulo(nf) for nf in cond_nfs} - {VC.SEM_PEDIDO, VC.NAO_LIDA}) + [VC.NAO_LIDA, VC.SEM_PEDIDO]
+
 with st.container(border=True):
     st.markdown("**Período** (vencimento dos títulos; nos recebidos, a data da baixa; no à vista e link, a data do "
                 "pedido ou da NF)")
@@ -182,6 +196,11 @@ with st.container(border=True):
     if filtrado:
         st.caption(f"Mostrando de **{data_br(ini)}** a **{data_br(fim)}**. Os avisos de conferência (à vista/link "
                    "sem pagamento) aparecem sempre, de qualquer data.")
+    # 16/12 (usuário: "filtro por condição de pagamento tanto em algum lugar do financeiro como em vendas"). A condição
+    # vem do PDF do pedido ligado à NF (o XML não traz), no mesmo texto dos relatórios (sem o código, prazos padronizados).
+    cond_sel = st.multiselect("Condição de pagamento", COND_OPCOES, key="fin_cond", placeholder="Todas",
+                              help="Vale para Atrasos, Protestos e jurídico, A vencer e À vista e Link. A condição vem do "
+                                   "pedido ligado à NF; NF sem pedido ligado fica em \"" + VC.SEM_PEDIDO + "\".")
 
 
 moeda_col = st.column_config.NumberColumn(format="R$ %.2f")
@@ -189,6 +208,11 @@ cfg = {"Valor": moeda_col, "Multa": moeda_col, "Juros": moeda_col, "Total com en
        "Vencimento": st.column_config.DateColumn(format="DD/MM/YYYY"),
        "Emissão da NF": st.column_config.DateColumn(format="DD/MM/YYYY"),
        "NF": st.column_config.NumberColumn(format="%d")}
+
+
+def na_condicao_(nfs):
+    """Máscara: NF com a condição escolhida (tudo, sem escolha)."""
+    return [True] * len(nfs) if not cond_sel else [cond_rotulo(n) in cond_sel for n in nfs]
 
 
 def no_periodo_(datas):
@@ -296,7 +320,8 @@ if not _prom_venc.empty:
 abas = abas_da_pagina("Financeiro", [("atrasos", "Atrasos"), ("juridico", "Protestos e jurídico"),
                                      ("a_vencer", "A vencer"), ("cliente", "Ficha do cliente"),
                                      ("avista", "À vista e Link"),
-                                     ("conferencia", "Conferência"), ("recebido", "Recebido")], key="fin_abas")
+                                     ("conferencia", "Conferência"), ("recebido", "Recebido"),
+                                     ("cnab", "Arquivos CNAB")], key="fin_abas")
 
 # ================================================================ ATRASOS
 if "atrasos" in abas:
@@ -311,6 +336,8 @@ if "atrasos" in abas:
         atr = atr_todos if mostrar_filial else atr_todos[~atr_todos["filial"]]
         if filtrado and not atr.empty:
             atr = atr[no_periodo_(atr["vencimento"])]
+        if cond_sel and not atr.empty:
+            atr = atr[na_condicao_(atr["nf"])]
         # fase 2, item 1 (usuário, 03/12): Status "PAGA COM ATRASO"/"PAGA EM CARTÓRIO" = já pago, só espera a baixa
         pagos_ag = atr[atr["pago_aguardando"]]
         atr = atr[~atr["pago_aguardando"]]
@@ -438,6 +465,8 @@ if "a_vencer" in abas:
                    "boleto (link, à vista...), sem a parcela paga no ATO e sem as que já têm baixa antecipada na TÍTULOS "
                    "LIQUIDADOS. NFs antigas sem pedido ligado (condição desconhecida) entram. Só a matriz (a filial não tem XML).")
         a_vencer = F.boletos_a_vencer(duplicatas, liquidados, cond_nfs, hoje)
+        if cond_sel and not a_vencer.empty:
+            a_vencer = a_vencer[na_condicao_(a_vencer["numero"])]
         if a_vencer.empty:
             st.info("Nenhum boleto a vencer.")
         else:
@@ -513,6 +542,8 @@ if "juridico" in abas:
         jur = jur_todos if mostrar_filial else jur_todos[~jur_todos["filial"]] if not jur_todos.empty else jur_todos
         if filtrado and not jur.empty:
             jur = jur[no_periodo_(jur["vencimento"])]
+        if cond_sel and not jur.empty:
+            jur = jur[na_condicao_(jur["nf"])]
         if jur.empty:
             st.info("Nenhum título na aba PROTESTADO" + (" no período." if filtrado else "."))
         else:
@@ -769,6 +800,8 @@ if "avista" in abas:
         else:
             no_periodo = av[[(d is not None and ini <= d <= fim) or (e is not None and not pd.isna(e) and ini <= e <= fim)
                              for d, e in zip(av["data_pedido"], av["emissao"])]]
+            if cond_sel:       # 16/12: aqui a condição é a do próprio pedido
+                no_periodo = no_periodo[[(VC.sem_codigo(c) or VC.NAO_LIDA) in cond_sel for c in no_periodo["condicao"]]]
             conf = a_conferir          # a conferir aparece sempre, de qualquer período (não pode ficar escondida)
             k = st.columns(4)
             with k[0]:
@@ -879,7 +912,7 @@ if "avista" in abas:
             if not registros.empty:
                 pend = registros[registros["situacao"] != "gravado"]
                 titulo = (f"Pagamentos marcados no portal ({len(registros)})"
-                          + (f" · :red-badge[{len(pend)} sem ir para a planilha]" if len(pend) else ""))
+                          + (f" · :orange-badge[:material/warning: {len(pend)} sem ir para a planilha]" if len(pend) else ""))
                 with st.expander(titulo, expanded=bool(len(pend))):
                     vis = registros.assign(Planilha=registros["situacao"].map(
                         {"gravado": "na planilha", "pendente": "pendente", "erro": "erro"}))
@@ -911,7 +944,7 @@ if "avista" in abas:
             dataframe_brl(mostra.sort_values("data_pedido", ascending=False)[list(nomes)].rename(columns=nomes),
                          hide_index=True, width="stretch", column_config=cfg_av)
             if conferidas and pode_conferir:
-                with st.expander(f"Conferidas ({len(conferidas)}): desfazer"):
+                with st.expander(f"Conferidas ({len(conferidas)}): desfazer", key="exp_fin_conferidas", on_change="rerun"):
                     desf = st.selectbox("NF", sorted(conferidas), index=None, placeholder="Escolha a NF",
                                         key="fin_desfazer")
                     if desf and st.button("Desfazer o OK", key="fin_desfazer_btn"):
@@ -1069,6 +1102,12 @@ if "recebido" in abas:
                     for r in res:
                         (st.success if r["situacao"] in ("gravado", "nada_novo", "repetido") else st.warning)(
                             f"{r['arquivo']}: {r['mensagem']}")
+
+# ================================================================ ARQUIVOS CNAB (14/12)
+if "cnab" in abas:
+    with abas["cnab"]:
+        from utils import tela_cnab
+        tela_cnab.mostrar(conn_fin, pode_conferir, (usuario() or {}).get("login", ""))
 
 st.divider()
 st.caption("Planilhas lidas: " + " · ".join(

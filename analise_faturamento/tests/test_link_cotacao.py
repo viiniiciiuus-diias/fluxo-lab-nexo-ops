@@ -35,3 +35,27 @@ def test_pedido_junto_aponta_para_a_cotacao_principal(tmp_path, monkeypatch):
     assert cots[5002]["principal"] == 5001 and cots[5002]["situacao"].startswith("junto à cotação do pedido 5001")
     assert consulta.link_cotacao(5002, "TRANSPORTADORA", cots[5002]) == "/fretes/Cotacoes?aba=aberto&pedido=5001#🔗 Junto ao 5001"
     assert consulta.cotacao_do_pedido(5002)["principal"] == 5001
+
+
+def test_link_mostra_a_transportadora_escolhida(tmp_path, monkeypatch):
+    """15/12 (usuário): com a escolhida marcada na cotação, o Faturar mostra ela no lugar de "Ver (...)"."""
+    import sqlite3
+    db = tmp_path / "cotacoes.db"
+    c = sqlite3.connect(db)
+    c.executescript("""
+        CREATE TABLE cotacoes (pedido INTEGER, criada_em TEXT, cancelada_em TEXT, escolhida TEXT);
+        CREATE TABLE propostas (pedido INTEGER, transportadora TEXT, situacao TEXT, valor REAL, prazo INTEGER,
+                                escolhida INTEGER DEFAULT 0, excluida_em TEXT, id INTEGER PRIMARY KEY);
+        INSERT INTO cotacoes VALUES (7001, '2026-12-15T10:00', NULL, 'KRONOS'), (7002, '2026-12-15T10:00', NULL, NULL);
+        INSERT INTO propostas (pedido, transportadora, situacao, valor, prazo, escolhida) VALUES
+            (7001, 'KRONOS', 'respondeu', 1775, 9, 1), (7001, 'GAIVOTA', 'respondeu', 822.68, 3, 0),
+            (7002, 'KRONOS', 'respondeu', 100, 2, 0), (7002, 'TEX', 'respondeu', 120, 4, 0);
+    """)
+    c.commit()
+    c.close()
+    monkeypatch.setattr(consulta, "DB_FRETE", db)
+    cots = consulta.cotacoes_dos_pedidos([7001, 7002])
+    assert cots[7001]["escolhida"] == "KRONOS" and cots[7001]["valor_escolhida"] == 1775
+    assert consulta.link_cotacao(7001, "TRANSPORTADORA", cots[7001]).endswith("pedido=7001#✅ KRONOS · R$ 1.775,00")
+    assert consulta.link_cotacao(7002, "TRANSPORTADORA", cots[7002]).endswith("#Ver (2 de 2 responderam)")
+    assert [p["escolhida"] for p in consulta.propostas_do_pedido(7001)] == [0, 1]       # ordem do valor

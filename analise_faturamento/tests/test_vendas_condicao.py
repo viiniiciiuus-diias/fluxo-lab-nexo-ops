@@ -95,3 +95,13 @@ def test_nome_do_arquivo_do_relatorio():
         "Relatorio Vendas resumido 01-11-2026 a 01-11-2026.pdf"
     assert R.nome_arquivo("Relatorio Vendedor JOÃO A/B: C", "2026-12-01", "2026-12-03", "pdf") == \
         "Relatorio Vendedor JOAO A B C 01-12-2026 a 03-12-2026.pdf"
+
+
+def test_rotulos_do_filtro_por_condicao():
+    """16/12 (usuário): filtro de forma/condição na barra da página Vendas (mesmos textos dos relatórios)."""
+    from dashboard.utils.filters import rotulos_condicao
+    cond = {1: "040 - 30 +40 +50 +60 DDL", 2: "035 - LINK PGTO 3X", 3: ""}
+    formas, conds = rotulos_condicao(["1", 2, 3, 4, None], cond, {"035"})
+    assert formas == ["Boleto a prazo", "Link de pagamento", "Condição não lida", "Sem pedido ligado", "Sem pedido ligado"]
+    assert conds == ["30 / 40 / 50 / 60 DDL", "LINK PGTO 3X", "Condição não lida", "Sem pedido ligado",
+                     "Sem pedido ligado"]

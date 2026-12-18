@@ -35,7 +35,9 @@ TIPOS_LIBERACAO = [("B2B A VISTA", "B2B À VISTA"), ("B2B", "B2B"), ("MKT", "MAR
                    ("MARKETING", "MARKETING"), ("FUNCIONARIO", "FUNCIONARIO"),
                    # 17/11: "Pedido influencer liberado:" e "Pedido BE liberado:" (BE = Bazar Estrela
                    # Fernando, confirmado pelo usuário em 17/11)
-                   ("INFLUENC", "INFLUENCER"), ("BE", "BAZAR ESTRELA")]
+                   ("INFLUENC", "INFLUENCER"), ("BE", "BAZAR ESTRELA"),
+                   # 11/12 (usuário): "Pedido Panorama liberado:" e "Pedido Atacamax liberado:" (sem acento: ATACAMAX)
+                   ("PANORAMA", "PANORAMA"), ("ATACAMAX", "ATACAMAX")]
 # Lista de pedidos depois do primeiro (17/11, pedido do usuário): "liberado: 126154, 126164,
 # 127249" ou um número por linha. Só número (4 a 9 dígitos) separado por vírgula, ponto e
 # vírgula, "e" ou quebra de linha (5+ dígitos: um "2026" solto não vira pedido), e o número tem que terminar a linha ou vir antes de outro
@@ -196,6 +198,9 @@ def observacoes(conn, numeros=None):
         if not numeros:
             return {}
         filtro, args = f" AND numero IN ({','.join('?' * len(numeros))})", tuple(numeros)
+    # 16/12: observação marcada como resolvida (utils/observacoes_pedido.py) sai do destaque das listas
+    if "resolvida_em" in {c[1] for c in conn.execute("PRAGMA table_info(pedidos_observacoes)")}:
+        filtro = " AND resolvida_em IS NULL" + filtro
     r = {}
     for n, txt in conn.execute(f"SELECT numero, texto FROM pedidos_observacoes WHERE desfeita_em IS NULL{filtro} "
                                "ORDER BY id", args):

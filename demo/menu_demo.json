@@ -1,11 +1,146 @@
 [
  {
-  "grupo": "Faturamento",
+  "grupo": "Hoje",
+  "icone": "hoje",
   "itens": [
    {
     "app": "faturamento",
+    "pagina": "Resumo_do_dia",
+    "titulo": "Resumo do dia"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Saude_dos_Dados",
+    "titulo": "Pendências (Saúde dos dados)"
+   }
+  ]
+ },
+ {
+  "grupo": "Pedidos",
+  "icone": "pedidos",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Liberacao_de_Pedidos",
+    "titulo": "Liberação de pedidos"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Separacao_de_Pedidos",
+    "titulo": "Separação de pedidos"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Agendamentos",
+    "titulo": "Agendamentos"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Faturar",
+    "titulo": "Faturar"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Consultar_Pedido",
+    "titulo": "Consultar pedido"
+   }
+  ]
+ },
+ {
+  "grupo": "Expedição e fretes",
+  "icone": "fretes",
+  "itens": [
+   {
+    "app": "fretes",
+    "pagina": "Cotacoes",
+    "titulo": "Cotações"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Romaneio",
+    "titulo": "Romaneio de entrega"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Saidas_do_dia",
+    "titulo": "Saídas do dia"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Atualizar_planilha",
+    "titulo": "Atualizar planilha"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Ocorrencias",
+    "titulo": "Ocorrências"
+   },
+   {
+    "app": "fretes",
+    "pagina": "Rateio_de_frete",
+    "titulo": "Rateio de frete"
+   },
+   {
+    "app": "fretes",
     "pagina": "inicio",
-    "titulo": "Faturamento"
+    "titulo": "Análise de fretes"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Fretes",
+    "titulo": "Fretes x faturamento"
+   }
+  ]
+ },
+ {
+  "grupo": "Notas e exceções",
+  "icone": "notas",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Canceladas",
+    "titulo": "Canceladas"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Devolucoes",
+    "titulo": "Devoluções"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Bonificacoes",
+    "titulo": "Bonificações"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Transferencias",
+    "titulo": "Transferências"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Exportacao",
+    "titulo": "Exportação"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "CFOPs",
+    "titulo": "CFOPs"
+   }
+  ]
+ },
+ {
+  "grupo": "Vendas e análises",
+  "icone": "analises",
+  "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Central_de_Analises",
+    "titulo": "Central de Análises"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "inicio",
+    "titulo": "Visão geral do faturamento"
    },
    {
     "app": "faturamento",
@@ -19,23 +154,13 @@
    },
    {
     "app": "faturamento",
+    "pagina": "Produtos",
+    "titulo": "Produtos"
+   },
+   {
+    "app": "faturamento",
     "pagina": "Previsao",
     "titulo": "Previsão"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Transferencias",
-    "titulo": "Transferências"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Bonificacoes",
-    "titulo": "Bonificações"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "CFOPs",
-    "titulo": "CFOPs"
    },
    {
     "app": "faturamento",
@@ -46,106 +171,12 @@
     "app": "faturamento",
     "pagina": "Relatorios",
     "titulo": "Relatórios"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Resumo_do_dia",
-    "titulo": "Resumo do dia"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Exportacao",
-    "titulo": "Exportação"
-   }
-  ]
- },
- {
-  "grupo": "Controle",
-  "itens": [
-   {
-    "app": "faturamento",
-    "pagina": "Saude_dos_Dados",
-    "titulo": "Saúde dos dados"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Separacao_de_Pedidos",
-    "titulo": "Separação de pedidos"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Faturar",
-    "titulo": "Faturar"
-   },
-   {
-    "app": "faturamento",
-    "pagina": "Devolucoes",
-    "titulo": "Devoluções"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Agendamentos",
-    "titulo": "Agendamentos"
-   }
-  ]
- },
- {
-  "grupo": "Fitora",
-  "itens": [
-   {
-    "app": "faturamento",
-    "pagina": "Fitora",
-    "titulo": "Fitora"
-   }
-  ]
- },
- {
-  "grupo": "Fretes",
-  "itens": [
-   {
-    "app": "faturamento",
-    "pagina": "Fretes",
-    "titulo": "Fretes x faturamento"
-   },
-   {
-    "app": "fretes",
-    "pagina": "inicio",
-    "titulo": "Frete Analytics"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Cotacoes",
-    "titulo": "Cotações"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Atualizar_planilha",
-    "titulo": "Atualizar planilha"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Rateio_de_frete",
-    "titulo": "Rateio de frete"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Ocorrencias",
-    "titulo": "Ocorrências"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Romaneio",
-    "titulo": "Romaneio de entrega"
-   },
-   {
-    "app": "fretes",
-    "pagina": "Saidas_do_dia",
-    "titulo": "Saídas do dia"
    }
   ]
  },
  {
   "grupo": "Financeiro",
+  "icone": "financeiro",
   "itens": [
    {
     "app": "faturamento",
@@ -156,12 +187,23 @@
     "app": "faturamento",
     "pagina": "Cobranca",
     "titulo": "Cobrança do dia"
+   },
+   {
+    "app": "faturamento",
+    "pagina": "Qualidade_Clientes",
+    "titulo": "Qualidade de clientes"
    }
   ]
  },
  {
-  "grupo": "Estoque",
+  "grupo": "Filial e estoque",
+  "icone": "estoque",
   "itens": [
+   {
+    "app": "faturamento",
+    "pagina": "Fitora",
+    "titulo": "Fitora"
+   },
    {
     "app": "portal",
     "pagina": "estoque",

@@ -490,7 +490,7 @@ def test_nosso_carro_sai_veiculo_no_lugar_da_placa(tmp_path):
                                      _notas((281480, "NEXO OPS", 3, None)), "CAMINHÃO MENOR ABC1D23", "ANDRE"))
     assert "Veículo: CAMINHÃO MENOR ABC1D23" in nc and "Placa do carro" not in nc
     tex = _textos(romaneio.gerar_docx(modelo, tmp_path / "t.docx", "TEX", "", date(2026, 11, 25),
-                                      _notas((281481, "CLIENTE", 3, 1)), "XYZ9A87"))
+                                      _notas((281290, "CLIENTE", 3, 1)), "XYZ9A87"))
     assert "Placa do carro: XYZ9A87" in tex and "Veículo" not in tex      # transportadora continua com a placa
     assert romaneio.texto_veiculo("CAMINHÃO MENOR ABC1D23", "") == "CAMINHÃO MENOR ABC1D23"
     assert romaneio.texto_veiculo("CAMINHÃO MENOR ABC1D23", "abc1d23") == "CAMINHÃO MENOR ABC1D23"   # não repete

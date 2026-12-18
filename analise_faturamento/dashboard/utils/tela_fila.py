@@ -16,8 +16,14 @@ from .acesso import esta_maquina
 from .db import get_connection
 from .paths import DATA_DIR, DB_PATH, PROJECT_ROOT, pasta_pedidos
 from .portal import pode, usuario
+from .rede_cache import em_segundo_plano
 from .ui import metric_card
 
+
+
+# 15/12 (rede lenta travava o Faturar: listar a pasta PEDIDOS levava 21 s): lista lida em segundo plano, a tela usa a
+# última guardada (utils/rede_cache.py). None = a rede ainda não respondeu.
+_nomes_pedidos = em_segundo_plano(validade=60, espera=3)(lambda pasta: fila.listar_pasta(pasta))
 
 def conectar_leitura():
     return closing(sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30))
@@ -97,9 +103,10 @@ def mostrar():
             st.session_state["robo_msg"] = "Pedido para desligar enviado: o robô para em até 5 segundos."
             st.rerun()
 
-    nomes = fila.listar_pasta(pasta_pedidos())
+    nomes = _nomes_pedidos(str(pasta_pedidos()))
     if nomes is None:
-        st.warning("Não consegui ler a pasta PEDIDOS (rede?). Pedidos baixados agora podem aparecer como pendentes.")
+        st.warning("A pasta PEDIDOS da rede não respondeu ainda (rede lenta?): a lista é lida por trás e aparece na "
+                   "próxima atualização. Pedidos baixados agora podem aparecer como pendentes.")
 
     # =========================================================
     # CONFERÊNCIA DOS DOWNLOADS (17/11: "validar se todos foram realmente baixados")
@@ -114,6 +121,7 @@ def mostrar():
         with closing(get_connection()) as conn_rw:
             _novos, _erros, _avisos = atualizar_pedidos(conn_rw, pasta_pedidos())
             conn_rw.commit()
+        _nomes_pedidos.clear()
         st.session_state["conf_msg"] = f"Conferido agora: {_novos} PDF(s) novo(s) lido(s)" + (
             f", {_erros} com erro" if _erros else "") + "."
         st.rerun()
@@ -170,6 +178,11 @@ def mostrar():
             else:
                 with closing(get_connection()) as conn_rw:
                     r = fila.adicionar(conn_rw, achados)
+                    # 11/12: o colado também vira liberação (a logística recebe o mesmo aviso do portal)
+                    from . import liberacoes
+                    novos_r = set(r["novos"])
+                    liberacoes.registrar_da_mensagem(conn_rw, [p for p in achados if p["numero"] in novos_r],
+                                                     (usuario() or {}).get("login", "") or "este computador")
                 st.session_state["fila_msg"] = (
                     f"{len(r['novos'])} pedido(s) adicionado(s)"
                     + (f"; {len(r['ja_na_fila'])} já estavam na fila" if r["ja_na_fila"] else "")
@@ -243,7 +256,7 @@ def mostrar():
                     st.rerun()
 
     if pode_robo:
-        with st.expander("Baixar de novo: pedido que aparece como baixado mas o PDF está errado ou faltando"):
+        with st.expander("Baixar de novo: pedido que aparece como baixado mas o PDF está errado ou faltando", key="exp_fila_baixar_de_novo", on_change="rerun"):
             st.caption("O robô baixa outra vez e salva como pedido_<n>_v2.pdf (o PDF anterior não é apagado). "
                        "Pode digitar um pedido que nem está na fila.")
             with st.form("baixar_de_novo", clear_on_submit=True):

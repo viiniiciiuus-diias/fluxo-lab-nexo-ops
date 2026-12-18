@@ -104,8 +104,8 @@ def test_vinculo_exato_em_rodadas():
     import pandas as pd
     from dashboard.utils.saude import vinculo_exato
     cand = pd.DataFrame({"numero": [281323, 281458, 281458, 900, 900],
-                         "numero_ped": [375269, 375269, 396626, 1, 2]})
-    assert vinculo_exato(cand) == {281323: 375269, 281458: 396626}   # 900: empate verdadeiro, sem vínculo
+                         "numero_ped": [375269, 375269, 900626, 1, 2]})
+    assert vinculo_exato(cand) == {281323: 375269, 281458: 900626}   # 900: empate verdadeiro, sem vínculo
 
 
 def test_marcar_faturado_com_nf_de_valor_diferente(banco):
@@ -240,6 +240,26 @@ def test_quem_separou_e_lista_de_nomes(banco):
             sep.registrar_caixas(conn, 102, [], None, "logistica.demo", separador="   ")
 
 
+def test_tirar_nome_da_lista_sem_mexer_no_historico(banco):
+    """08/12 (usuário): tirar um nome curto da lista "Quem conferiu" (fica o nome completo)."""
+    with get_connection(banco) as conn:
+        _dados(conn)
+        for ped, nome in [(102, "Ana"), (103, "Ana Paula")]:
+            sep.registrar_separacao(conn, [ped], datetime(2026, 11, 20, 8, 0), datetime(2026, 11, 20, 8, 30), True,
+                                    "logistica.demo", agora=datetime(2026, 11, 20, 9, 0))
+            sep.registrar_caixas(conn, ped, [], None, "logistica.demo", separador=nome)
+        assert sep.separadores(conn) == ["Ana", "Ana Paula"]
+        assert sep.ocultar_separadores(conn, [" ana "], "logistica.demo") == ["Ana"]
+        assert sep.ocultar_separadores(conn, ["Ana"]) == []                       # já estava fora: não repete
+        assert sep.separadores(conn) == ["Ana Paula"]
+        assert sep.separadores(conn, todos=True) == ["Ana", "Ana Paula"]
+        assert sep.separadores_ocultos(conn) == ["Ana"]
+        assert sep.mensagens(conn)[102]["separador"] == "Ana"                       # histórico intacto
+        assert sep.mostrar_separadores(conn, ["Ana"]) == 1
+        assert sep.separadores(conn) == ["Ana", "Ana Paula"]
+        assert conn.execute("SELECT COUNT(*) FROM separadores_ocultos").fetchone()[0] == 1   # nada apagado
+
+
 def test_transporte_escolhido_na_separacao(banco):
     """26/11 (usuário): Nosso carro / Transportadora / A definir vai para a coluna Transporte do Faturar."""
     with get_connection(banco) as conn:
@@ -298,3 +318,10 @@ def test_trocar_transporte_antes_ou_depois_da_nf(banco):
         assert sep.trocar_transporte(conn, 102, "CORREIOS") == ("A DEFINIR", "CORREIOS")   # sem registro antes
         assert sep.mensagens(conn)[102]["envio"] == "CORREIOS"
         assert conn.execute("SELECT COUNT(*) FROM separacao_mensagens WHERE numero = 101").fetchone()[0] == 2  # histórico
+
+
+def test_peso_bruto_pelos_volumes():
+    from dashboard.utils import separacao as S
+    assert S.peso_bruto(17) == 153 and S.texto_peso(17) == "153 kg (17 volumes x 9 kg)"
+    assert S.texto_peso(1) == "9 kg (1 volume x 9 kg)"
+    assert S.peso_bruto(None) is None and S.texto_peso(None) == "—" and S.texto_peso(0) == "—"

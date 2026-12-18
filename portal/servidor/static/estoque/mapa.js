@@ -404,7 +404,7 @@ function painel() {
         <span class="est-end">${curto(p)}</span><br><span class="est-det">${esc(p.conferir)}</span></div>${botaoEditar(p)}</div></li>`).join("")}</ul>` : "")
       + `<p class="est-sub2">Últimas edições no portal</p><ul class="est-lista">${D.ajustes.slice(0, 60).map((a) => `<li data-k="${chave(a.rua, a.predio, a.nivel)}">
         <span class="est-end">R${a.rua} · P${a.predio} · N${a.nivel}</span> <span class="est-det">${esc(a.usuario)} · ${a.quando.slice(8, 10)}/${a.quando.slice(5, 7)} ${a.quando.slice(11, 16)}</span>
-        <br>${esc(NOME_TIPO[a.tipo] || a.tipo)}: ${esc(a.produto)} ${esc(a.sabor)} <span class="est-det">(${fmtN(a.qtde_antes ?? 0)} → ${fmtN(a.qtde_depois ?? 0)})</span></li>`).join("")
+        <br>${esc(NOME_TIPO[a.tipo] || a.tipo)}: ${esc(a.produto)} ${esc(a.sabor)} <span class="est-det">(${fmtN(a.qtde_antes ?? 0)} → ${fmtN(a.qtde_depois ?? 0)})${a.caixas ? ` · ${fmtN(a.caixas)} cx × ${fmtN(a.unid_caixa)}` : ""}</span></li>`).join("")
         || '<li class="est-fraco">Nenhuma edição aberta.</li>'}</ul>`;
   }
   alturasDasBarras();
@@ -426,9 +426,9 @@ function mostrarDetalhe(p) {
     <div class="est-pos">Rua ${p.rua} · Prédio ${p.predio} · Nível ${p.nivel}</div>
     <p class="est-fraco">código CD ${p.rua}${p.predio}${p.nivel} · ${p.itens.length} produto(s)${p.editada ? " · editada no portal" : ""}</p>
     ${p.nivel === PICKING ? '<p class="est-picking">Nível 1 = picking (saída). Não é editado no mapa.</p>' : ""}
-    ${p.itens.map((it, i) => `<div class="est-item"><div class="est-item-top"><div>${esc(it.produto)}
+    ${p.itens.map((it, i) => `<div class="est-item" data-i="${i}"><div class="est-item-top"><div>${esc(it.produto)}
         <div class="est-det"><b>${esc(it.id_produto)}</b> · ${esc(it.sabor)} · ${esc(it.marca)}${it.lote ? " · lote " + esc(it.lote) : ""} · val. ${fmtData(it.validade)}</div></div>
-        <div class="est-item-q">${fmtN(it.qtde)}</div></div>
+        <div class="est-item-q"><span>Quantidade atual</span><b>${fmtN(it.qtde)}</b><small>unidades</small></div></div>
       ${pode ? `<div class="est-item-botoes">
         <button type="button" class="est-botao est-peq" data-acao="mover" data-i="${i}">Mover</button>
         <button type="button" class="est-botao est-peq" data-acao="sair" data-i="${i}">Sair</button>
@@ -572,7 +572,17 @@ const dlg = $("editor"), dlgCampos = $("editorCampos"), dlgErro = $("editorErro"
 let enviarEdicao = null;
 const opcoes = (n, sel) => Array.from({ length: n }, (_, i) => `<option${i + 1 === sel ? " selected" : ""}>${i + 1}</option>`).join("");
 
+// 17/12: cada formulário aberto ganha um código de envio. O servidor não lança duas vezes o mesmo código (clique
+// duplo, ou nova tentativa depois de a internet cair quando o primeiro envio já tinha chegado).
+const novoEnvio = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID()
+  : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+let envioAtual = "", enviando = false;
+let destaqueDepois = null;      // item a destacar no mapa depois de salvar: { k: posição, id: produto, lote }
+
 function abrirEditor(titulo, sub, campos, enviar, rotuloOk = "Salvar") {
+  envioAtual = novoEnvio();
+  validarAtual = null;
+  destaqueDepois = null;
   $("editorTitulo").textContent = titulo;
   $("editorSub").textContent = sub;
   dlgCampos.innerHTML = campos;
@@ -588,26 +598,57 @@ $("editorCancelar").onclick = () => dlg.close();
 
 $("editorForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  if (!enviarEdicao) return;
+  if (!enviarEdicao || enviando) return;               // 2º clique enquanto o 1º ainda está indo: ignora
+  if (validarAtual && !validarAtual()) return;
+  enviando = true;
   $("editorOk").disabled = true;
+  const rotulo = $("editorOk").textContent;
+  $("editorOk").textContent = "Salvando…";
   try {
     const msg = await enviarEdicao(new FormData($("editorForm")));
     dlg.close();
-    avisar(msg);
+    const alvo = destaqueDepois;
     await carregar(true);
+    avisar(destacarAlterado(alvo) ?? msg);
   } catch (e) {
-    dlgErro.textContent = e.message; dlgErro.hidden = false;
+    // nada mudou no mapa: o saldo de antes continua; o formulário fica aberto com o que foi digitado
+    dlgErro.textContent = "⚠ Não foi possível confirmar: " + e.message; dlgErro.hidden = false;
+    $("editorOk").textContent = rotulo;
     $("editorOk").disabled = false;
+  } finally {
+    enviando = false;
+    if (!dlg.open) $("editorOk").textContent = rotulo;
   }
 });
 
+// 17/12: depois de salvar, abre a posição alterada e pisca o item com a quantidade nova
+function destacarAlterado(alvo) {
+  if (!alvo) return null;
+  const p = posicoes.get(alvo.k);
+  if (!p) return null;
+  selecionar(p, true);
+  const i = p.itens.findIndex((it) => norm(it.id_produto).trim() === norm(alvo.id).trim() && mesmoLote(it.lote, alvo.lote));
+  const el = detalhe.querySelector(`.est-item[data-i="${i}"]`);
+  if (el) {
+    el.classList.add("est-alterado");
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setTimeout(() => el.classList.remove("est-alterado"), 4000);
+  }
+  return i >= 0 ? `✔ Salvo. ${curto(p)}: quantidade atual ${qtdeDe(p.itens[i].qtde)}.` : `✔ Salvo. ${curto(p)}: o produto saiu da posição.`;
+}
+
 async function postar(url, campos) {
-  const corpo = new URLSearchParams({ csrf: CSRF, ...campos });
-  const r = await fetch(url, { method: "POST", credentials: "same-origin", body: corpo,
-    headers: { Accept: "application/json" } });
+  const corpo = new URLSearchParams({ csrf: CSRF, envio: envioAtual, ...campos });
+  let r;
+  try {
+    r = await fetch(url, { method: "POST", credentials: "same-origin", body: corpo, headers: { Accept: "application/json" } });
+  } catch {
+    // sem resposta: pode ter chegado ou não. Tentar de novo é seguro (o mesmo envio não lança duas vezes)
+    throw new Error("sem conexão com o portal. Confira o Wi-Fi e toque em Confirmar de novo; se já tinha chegado, não lança outra vez.");
+  }
   const j = await r.json().catch(() => null);
   if (r.status === 403 && !j) throw new Error("Sem permissão ou a sessão expirou. Recarregue a página.");
-  if (!r.ok || !j || !j.ok) throw new Error((j && j.erro) || `Não foi possível salvar (erro ${r.status}).`);
+  if (!r.ok || !j || !j.ok) throw new Error((j && j.erro) || `o servidor respondeu com erro ${r.status}.`);
   return j.msg;
 }
 
@@ -675,30 +716,97 @@ function campoOrigem(ctx) {
 }
 const origemDe = (ctx, f) => ctx.origens[+(f.get("origem") || 0)] || ctx.origens[0];
 
+// ------------------------------------------------------------------ 17/12: saldo à vista e prévia
+// Quem lança no dia a dia não deve fazer conta de cabeça: a tela mostra a quantidade atual em destaque e, enquanto a
+// pessoa digita, o que vai ficar depois de salvar. O saldo é sempre em UNIDADES.
+const inteiroPositivo = (v) => (/^\d{1,7}$/.test(String(v ?? "").trim()) && +v > 0 ? +v : null);
+const inteiroOuZero = (v) => (/^\d{1,7}$/.test(String(v ?? "").trim()) ? +v : null);
+const qtdeDe = (n) => `${fmtN(n)} ${n === 1 ? "unidade" : "unidades"}`;
+const caixaSaldo = (rotulo = "Quantidade atual") =>
+  `<div class="est-saldo" aria-live="polite"><span>${rotulo}</span><b id="f_atual">–</b><small>unidades</small></div>`;
+const erroCampo = (id) => `<span class="est-campo-erro" id="${id}" role="alert"></span>`;
+function mostrarErro(id, txt) { const el = $(id); if (el) { el.textContent = txt ? "⚠ " + txt : ""; el.hidden = !txt; } }
+const campoValor = (nome) => dlgCampos.querySelector(`[name="${nome}"]`)?.value ?? "";
+// item igual (mesmo produto e lote) numa posição: é nele que a entrada soma
+const mesmoLote = (a, b) => norm(a || "").trim() === norm(b || "").trim();
+function itemNaPosicao(p, idProduto, lote) {
+  if (!p) return null;
+  return p.itens.find((it) => norm(it.id_produto).trim() === norm(idProduto).trim() && mesmoLote(it.lote, lote)) || null;
+}
+const destinoDoFormulario = () => posicoes.get(chave(+campoValor("d_rua"), +campoValor("d_predio"), +campoValor("d_nivel")));
+
+// cada formulário: valida enquanto a pessoa digita e só libera "Confirmar" quando está tudo certo
+let validarAtual = null;
+dlgCampos.addEventListener("input", () => validarAtual?.());
+dlgCampos.addEventListener("change", () => validarAtual?.());
+function ligarValidacao(fn) {
+  validarAtual = () => { const ok = fn(); $("editorOk").disabled = !ok || enviando; return ok; };
+  validarAtual();
+}
+
 function acao(nome, ctx) {
   ctxAtual = ctx;
+  validarAtual = null;
   const titulo = ctx.codigo ? `${ctx.codigo}` : curto(ctx.pos);
   switch (nome) {
     case "mover":
-      abrirEditor("Mover", titulo, `${campoOrigem(ctx)}
+      abrirEditor("Mover", titulo, `${campoOrigem(ctx)}${caixaSaldo()}
          <p class="est-sub2">Para</p>${camposDestino(null)}
-         <label for="f_q">Quantidade a mover (vazio = tudo)</label>
-         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1">${obsCampo}`,
+         <label for="f_q">Quantas unidades mover</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>${erroCampo("e_q")}
+         <p class="est-previa" id="f_previa"></p>${obsCampo}`,
         (f) => {
           const [p, i] = origemDe(ctx, f); const it = p.itens[i];
-          return postar("/estoque/editar", { tipo: "mover", ...pos(p), chave: it.chave, qtde: f.get("qtde") || it.qtde || "",
+          destaqueDepois = { k: chave(+f.get("d_rua"), +f.get("d_predio"), +f.get("d_nivel")), id: it.id_produto, lote: it.lote };
+          return postar("/estoque/editar", { tipo: "mover", ...pos(p), chave: it.chave, qtde: f.get("qtde"),
             d_rua: f.get("d_rua"), d_predio: f.get("d_predio"), d_nivel: f.get("d_nivel"), obs: f.get("obs") });
-        }, "Mover");
+        }, "Confirmar movimentação");
+      {
+        let origemAnterior = null;
+        ligarValidacao(() => {
+          const [p, i] = origemDe(ctx, new FormData($("editorForm"))); const it = p.itens[i];
+          $("f_atual").textContent = fmtN(it.qtde);
+          const campo = $("f_q");
+          if (origemAnterior !== it) { campo.value = it.qtde ?? ""; origemAnterior = it; }   // começa com tudo
+          const q = inteiroPositivo(campo.value);
+          const dest = destinoDoFormulario();
+          let erro = "";
+          if (q === null) erro = "Digite quantas unidades vão mudar de lugar (número inteiro maior que zero).";
+          else if (it.qtde != null && q > it.qtde) erro = `Só há ${qtdeDe(it.qtde)} nesta posição.`;
+          else if (dest === p) erro = "O destino é a mesma posição de origem.";
+          mostrarErro("e_q", erro);
+          if (erro) { $("f_previa").innerHTML = ""; return false; }
+          const noDestino = itemNaPosicao(dest, it.id_produto, it.lote)?.qtde || 0;
+          $("f_previa").innerHTML = `Fica em ${curto(p)}: <b>${qtdeDe((it.qtde || 0) - q)}</b><br>
+            Em ${dest ? curto(dest) : "destino"}: ${fmtN(noDestino)} → <b>${qtdeDe(noDestino + q)}</b>`;
+          return true;
+        });
+      }
       break;
     case "sair":
-      abrirEditor("Sair", titulo, `${campoOrigem(ctx)}
-         <label for="f_q">Quantidade que sai</label>
-         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>
-         <p class="est-fraco">Saindo tudo, o produto deixa a posição.</p>${obsCampo}`,
+      abrirEditor("Sair", titulo, `${campoOrigem(ctx)}${caixaSaldo()}
+         <label for="f_q">Quantas unidades saem</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>${erroCampo("e_q")}
+         <p class="est-previa" id="f_previa"></p>${obsCampo}`,
         (f) => {
-          const [p, i] = origemDe(ctx, f);
-          return postar("/estoque/editar", { tipo: "sair", ...pos(p), chave: p.itens[i].chave, qtde: f.get("qtde"), obs: f.get("obs") });
-        }, "Sair");
+          const [p, i] = origemDe(ctx, f); const it = p.itens[i];
+          destaqueDepois = { k: chave(p.rua, p.predio, p.nivel), id: it.id_produto, lote: it.lote };
+          return postar("/estoque/editar", { tipo: "sair", ...pos(p), chave: it.chave, qtde: f.get("qtde"), obs: f.get("obs") });
+        }, "Confirmar saída");
+      ligarValidacao(() => {
+        const [p, i] = origemDe(ctx, new FormData($("editorForm"))); const it = p.itens[i];
+        $("f_atual").textContent = fmtN(it.qtde);
+        const q = inteiroPositivo($("f_q").value);
+        let erro = "";
+        if (q === null) erro = $("f_q").value ? "Use um número inteiro maior que zero." : "";
+        else if (it.qtde != null && q > it.qtde) erro = `Só há ${qtdeDe(it.qtde)} nesta posição.`;
+        mostrarErro("e_q", erro);
+        if (q === null || erro) { $("f_previa").innerHTML = ""; return false; }
+        const fica = (it.qtde || 0) - q;
+        $("f_previa").innerHTML = `Saldo atual: <b>${qtdeDe(it.qtde)}</b><span class="seta">→ Saldo após a saída: <b>${qtdeDe(fica)}</b></span>`
+          + (fica === 0 ? "<br>O produto deixa esta posição." : "");
+        return true;
+      });
       break;
     case "subir": {
       // produto: o do QR (código) ou escolhido no catálogo; posição: a do QR da prateleira ou escolhida aqui
@@ -708,31 +816,112 @@ function acao(nome, ctx) {
       const campoProduto = ctx.codigo
         ? `<p class="est-origem">Produto: <b>${esc(ctx.codigo)}</b> ${esc(codigos.get(ctx.codigo) || "")}</p>`
         : `<label for="f_prod">Código do produto</label>
-           <input id="f_prod" name="produto" list="catalogo" required autocomplete="off" placeholder="ex.: PA01LUM.0001">
-           <datalist id="catalogo">${[...codigos].map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("")}</datalist>`;
+           <input id="f_prod" name="produto" list="catalogo" required autocomplete="off" placeholder="ex.: PA29LUM.0001">
+           <datalist id="catalogo">${[...codigos].map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join("")}</datalist>
+           ${erroCampo("e_prod")}`;
       const fixo = ctx.pos && !ctx.codigo && ctx.pos.nivel !== PICKING;
       const campoPos = fixo ? `<p class="est-origem">Para: <b>${curto(ctx.pos)}</b></p>` : `<p class="est-sub2">Para</p>${camposDestino(null)}`;
-      abrirEditor("Subir", titulo, `${campoProduto}${campoPos}
-         <label for="f_q">Quantidade</label><input id="f_q" name="qtde" type="number" inputmode="numeric" min="1" step="1" required>
+      abrirEditor("Subir (entrada)", titulo, `${campoProduto}${campoPos}
          <div class="est-trio"><div><label for="f_l">Lote</label><input id="f_l" name="lote" maxlength="40"></div>
-         <div class="est-span2"><label for="f_v">Validade (mês)</label><input id="f_v" name="validade" type="month"></div></div>${obsCampo}`,
+         <div class="est-span2"><label for="f_v">Validade (mês)</label><input id="f_v" name="validade" type="month"></div></div>
+         <div class="est-modo" role="radiogroup" aria-label="Como contar a entrada">
+           <label><input type="radio" name="modo" value="caixas" checked> Por caixas</label>
+           <label><input type="radio" name="modo" value="unidades"> Em unidades (avulso)</label></div>
+         <div id="f_por_caixas">
+           <div class="est-dupla">
+             <div><label for="f_cx">Quantidade Caixas</label>
+               <input id="f_cx" name="caixas" type="number" inputmode="numeric" min="1" step="1" placeholder="ex.: 12">${erroCampo("e_cx")}</div>
+             <div><label for="f_un">Unidade da Caixa</label>
+               <input id="f_un" name="unid_caixa" type="number" inputmode="numeric" min="1" step="1" placeholder="ex.: 24">${erroCampo("e_un")}</div>
+           </div>
+           <button type="button" class="est-botao est-peq est-sugestao" id="f_sugestao" hidden></button>
+         </div>
+         <div id="f_por_unidades" hidden>
+           <label for="f_q">Quantas unidades sobem</label>
+           <input id="f_q" name="qtde_avulsa" type="number" inputmode="numeric" min="1" step="1">${erroCampo("e_q")}
+         </div>
+         <div class="est-total" id="f_total" aria-live="polite"></div>
+         <p class="est-previa" id="f_previa"></p>${obsCampo}`,
         (f) => {
           const id = ctx.codigo || String(f.get("produto") || "").trim();
           const destino = fixo ? pos(ctx.pos) : { rua: f.get("d_rua"), predio: f.get("d_predio"), nivel: f.get("d_nivel") };
           const mes = f.get("validade");
-          return postar("/estoque/editar", { tipo: "colocar", ...destino, id_produto: id, qtde: f.get("qtde"),
+          destaqueDepois = { k: chave(+destino.rua, +destino.predio, +destino.nivel), id, lote: f.get("lote") || "" };
+          const porCaixas = f.get("modo") === "caixas";
+          const quant = porCaixas
+            ? { caixas: f.get("caixas"), unid_caixa: f.get("unid_caixa"), qtde: String(+f.get("caixas") * +f.get("unid_caixa")) }
+            : { qtde: f.get("qtde_avulsa") };
+          return postar("/estoque/editar", { tipo: "colocar", ...destino, id_produto: id, ...quant,
             lote: f.get("lote") || "", validade: mes ? `${mes}-01` : "", obs: f.get("obs") });
-        }, "Subir");
+        }, "Confirmar entrada");
+      $("f_sugestao").addEventListener("click", (ev) => {
+        $("f_un").value = ev.currentTarget.dataset.valor; validarAtual?.(); $("f_un").focus();
+      });
+      ligarValidacao(() => {
+        const porCaixas = dlgCampos.querySelector('[name="modo"]:checked')?.value !== "unidades";
+        $("f_por_caixas").hidden = !porCaixas;
+        $("f_por_unidades").hidden = porCaixas;
+        const id = (ctx.codigo || campoValor("produto")).trim().toUpperCase();
+        let ok = true;
+        if (!ctx.codigo) {
+          const conhecido = id && codigos.has(id);
+          mostrarErro("e_prod", campoValor("produto") && !conhecido ? "Código não encontrado: escolha na lista." : "");
+          ok = !!conhecido;
+        }
+        // sugestão (não é cadastro): o mesmo produto já entrou com N unidades por caixa
+        const sugerida = D.ultima_caixa?.[id];
+        const sug = $("f_sugestao");
+        sug.hidden = !porCaixas || !sugerida || String(sugerida) === $("f_un").value.trim();
+        if (sugerida) { sug.dataset.valor = sugerida; sug.textContent = `Usar ${sugerida} por caixa (última entrada deste produto)`; }
+        let total = null, detalhe = "";
+        if (porCaixas) {
+          const cx = inteiroPositivo($("f_cx").value), un = inteiroPositivo($("f_un").value);
+          mostrarErro("e_cx", $("f_cx").value && cx === null ? "Número inteiro maior que zero." : "");
+          mostrarErro("e_un", $("f_un").value && un === null ? "Número inteiro maior que zero." : "");
+          if (cx !== null && un !== null) {
+            total = cx * un;
+            detalhe = `${fmtN(cx)} ${cx === 1 ? "caixa" : "caixas"} × ${fmtN(un)} ${un === 1 ? "unidade" : "unidades"} por caixa`;
+          }
+        } else {
+          const q = inteiroPositivo($("f_q").value);
+          mostrarErro("e_q", $("f_q").value && q === null ? "Número inteiro maior que zero." : "");
+          if (q !== null) { total = q; detalhe = "entrada avulsa, em unidades"; }
+        }
+        if (total !== null && total > 1000000) { mostrarErro(porCaixas ? "e_un" : "e_q", "Total acima de 1.000.000: confira os números."); total = null; }
+        $("f_total").innerHTML = total === null
+          ? `<span class="est-total-vazio">${porCaixas ? "Preencha as caixas e as unidades por caixa para ver o total." : "Preencha as unidades para ver o total."}</span>`
+          : `<span>Total que vai subir</span><b>${qtdeDe(total)}</b><small>${detalhe}</small>`;
+        const destino = fixo ? ctx.pos : destinoDoFormulario();
+        if (total === null || !ok || !destino) { $("f_previa").innerHTML = ""; return false; }
+        const atual = itemNaPosicao(destino, id, campoValor("lote"))?.qtde || 0;
+        $("f_previa").innerHTML = `Em ${curto(destino)} · Saldo atual: <b>${qtdeDe(atual)}</b>
+          <span class="seta">→ Saldo após a entrada: <b>${qtdeDe(atual + total)}</b></span>`
+          + (atual ? "" : `<br><small>Este produto${campoValor("lote") ? " com este lote" : ""} ainda não está nesta posição.</small>`);
+        return true;
+      });
       break;
     }
     case "quantidade":
-      abrirEditor("Corrigir quantidade", titulo, `${campoOrigem(ctx)}
-         <label for="f_q">Quantidade contada</label>
-         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="0" step="1" required>${obsCampo}`,
+      abrirEditor("Corrigir quantidade", titulo, `${campoOrigem(ctx)}${caixaSaldo()}
+         <label for="f_q">Quantidade contada agora (unidades)</label>
+         <input id="f_q" name="qtde" type="number" inputmode="numeric" min="0" step="1" required>${erroCampo("e_q")}
+         <p class="est-previa" id="f_previa"></p>${obsCampo}`,
         (f) => {
-          const [p, i] = origemDe(ctx, f);
-          return postar("/estoque/editar", { tipo: "quantidade", ...pos(p), chave: p.itens[i].chave, qtde: f.get("qtde"), obs: f.get("obs") });
-        });
+          const [p, i] = origemDe(ctx, f); const it = p.itens[i];
+          destaqueDepois = { k: chave(p.rua, p.predio, p.nivel), id: it.id_produto, lote: it.lote };
+          return postar("/estoque/editar", { tipo: "quantidade", ...pos(p), chave: it.chave, qtde: f.get("qtde"), obs: f.get("obs") });
+        }, "Confirmar contagem");
+      ligarValidacao(() => {
+        const [p, i] = origemDe(ctx, new FormData($("editorForm"))); const it = p.itens[i];
+        $("f_atual").textContent = fmtN(it.qtde);
+        const q = inteiroOuZero($("f_q").value);
+        let erro = $("f_q").value && q === null ? "Número inteiro (zero ou mais)." : "";
+        if (q !== null && q === it.qtde) erro = "É a mesma quantidade de agora.";
+        mostrarErro("e_q", erro);
+        if (q === null || erro) { $("f_previa").innerHTML = ""; return false; }
+        $("f_previa").innerHTML = `Saldo atual: <b>${qtdeDe(it.qtde)}</b><span class="seta">→ Saldo corrigido: <b>${qtdeDe(q)}</b></span>`;
+        return true;
+      });
       break;
     case "recontar":
       abrirEditor("Marcar para recontar", curto(ctx.pos),
@@ -824,7 +1013,7 @@ function cardDaPosicao(p) {
       val = d < 0 ? `<em class="venc">venceu há ${-d} dias</em>` : `vence em ${d} dias`;
     }
     return `<div class="est-card-item${destaque}"><span class="nome">${esc(it.produto)}</span>
-      <span class="q">${fmtN(it.qtde)}</span>
+      <span class="q">${fmtN(it.qtde)}<small> un.</small></span>
       <span class="det">${[esc(it.id_produto), esc(it.sabor), it.lote ? "lote " + esc(it.lote) : "", val].filter(Boolean).join(" · ")}</span></div>`;
   }).join("");
   const mais = p.itens.length > 6 ? `<div class="est-card-mais">+ ${p.itens.length - 6} produto(s): clique para ver tudo</div>` : "";

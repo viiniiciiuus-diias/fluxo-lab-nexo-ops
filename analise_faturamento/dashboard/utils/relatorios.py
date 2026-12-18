@@ -407,6 +407,13 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None, condicoes_
         .rename(columns={"destinatario": "Cliente"})
     )
     clientes_df["% do total"] = clientes_df["Faturamento"] / fat * 100 if fat else 0
+    # 10/12 (usuário): curva ABC dos clientes (A = até 80% do faturamento, B = até 95%, C = o resto)
+    from . import curva_abc as ABC
+    _abc = ABC.classificar(clientes_df, "Faturamento")
+    res_abc_cli = ABC.resumo(_abc, "Faturamento")
+    clientes_df = clientes_df.merge(_abc[["Cliente", "classe", "pct_acum"]], on="Cliente", how="left").rename(
+        columns={"classe": "ABC", "pct_acum": "% acumulado"})
+    clientes_df = clientes_df[["ABC", "Cliente", "UF", "Notas", "Faturamento", "% do total", "% acumulado"]]
 
     # --- por UF ---
     uf_df = (
@@ -496,6 +503,7 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None, condicoes_
     if len(clientes_df) >= 5:
         conc = clientes_df["% do total"].head(5).sum()
         d.append(f"Os 5 maiores clientes concentram {_p(conc)}% do faturamento.")
+    d.append(ABC.destaque(res_abc_cli, "clientes"))
     topuf = uf_df.iloc[0]
     d.append(
         f"UF líder: {topuf['UF']} ({_p(topuf['% do total'])}% do faturamento, "
@@ -531,8 +539,10 @@ def montar_vendas(notas, itens, inicio, fim, ufs=None, clientes=None, condicoes_
                grafico=("rosca", "Forma de pagamento", "Faturamento"), pdf_linhas=None)
         if forma_df is not None else None,
         Tabela("Por condição de pagamento", cond_df, f_moeda, pdf_linhas=15) if cond_df is not None else None,
-        Tabela("Top clientes", clientes_df, f_moeda,
+        Tabela("Top clientes", clientes_df, {**f_moeda, "% acumulado": "pct"},
                grafico=("barra", "Cliente", "Faturamento"), pdf_linhas=15),
+        Tabela("Curva ABC de clientes", ABC.tabela_relatorio(res_abc_cli, "clientes"),
+               ABC.formato_relatorio("clientes"), grafico=("rosca", "Classe", "Faturamento"), pdf_linhas=None),
         Tabela("Por UF", uf_df, f_moeda,
                grafico=("barra", "UF", "Faturamento"), pdf_linhas=15),
         Tabela("Top cidades", cid_df, f_moeda, pdf_linhas=10),
@@ -846,12 +856,13 @@ OPCAO_DESTAQUES = "Destaques automáticos"
 # nomes das tabelas de cada relatório, na ordem em que aparecem
 TABELAS_DISPONIVEIS = {
     "Vendas": ["Por operação", "Evolução mensal", "Por forma de pagamento", "Por condição de pagamento", "Top clientes",
-               "Por UF", "Top cidades", "Top produtos", "CFOP", "Notas"],
+               "Curva ABC de clientes", "Por UF", "Top cidades", "Top produtos", "CFOP", "Notas"],
     "Fretes": ["Por transportadora", "Evolução mensal", "Por região", "Por UF",
                "Top clientes", "Top cidades", "Detalhe"],
     # 26/11: relatório de logística (utils/relatorio_logistica.py)
     # 27/11: relatório de vendedores (utils/vendedores.py)
-    "Vendedores": ["Por vendedor", "Por vendedor e mês", "Clientes por vendedor", "Carteira parada", "Notas"],
+    "Vendedores": ["Por vendedor", "Curva ABC de vendedores", "Por vendedor e mês", "Clientes por vendedor",
+                   "Carteira parada", "Notas"],
     "Logística": ["Por dia", "Por conferente", "Por transporte", "Romaneios por transportadora", "Saídas por dia",
                   "Nosso carro por motorista", "Nosso carro por veículo", "Canhotos do nosso carro",
                   "Fretes por transportadora", "Pedidos parados", "Pedidos", "Entregas"],
@@ -864,10 +875,10 @@ ABAS_LOGO_APOS_RESUMO = ["Notas"]
 
 # conteúdo do relatório resumido
 RESUMIDO_TABELAS = {
-    "Vendas": ["Evolução mensal", "Por forma de pagamento", "Top clientes"],
+    "Vendas": ["Evolução mensal", "Por forma de pagamento", "Top clientes", "Curva ABC de clientes"],
     "Fretes": ["Por transportadora", "Evolução mensal"],
     "Logística": ["Por dia", "Por conferente", "Nosso carro por motorista", "Fretes por transportadora"],
-    "Vendedores": ["Por vendedor", "Carteira parada"],
+    "Vendedores": ["Por vendedor", "Curva ABC de vendedores", "Carteira parada"],
 }
 RESUMIDO_TOP_N = 5
 
@@ -892,8 +903,10 @@ def filtrar_relatorio(relatorio, selecao, top_n=None):
     Devolve uma cópia do relatório apenas com o conteúdo escolhido.
 
     selecao: lista com OPCAO_KPIS, OPCAO_DESTAQUES e/ou nomes de tabelas.
-    top_n:   limita rankings (top clientes, top UFs...) às N primeiras linhas;
+    top_n:   limita rankings (top clientes, top UFs...) às N primeiras linhas NO PDF;
              evolução mensal, por operação, por região e detalhes não são cortados.
+             14/12 (usuário: "na curva ABC só tem os produtos A; o Excel deveria ter A, B e C"): antes a tabela
+             inteira era cortada e o Excel saía só com os N maiores (todos A). Agora o Excel leva todas as linhas.
     """
     escolhidas = set(selecao)
     tabelas = []
@@ -902,8 +915,8 @@ def filtrar_relatorio(relatorio, selecao, top_n=None):
             continue
         if top_n and not t.detalhe and t.pdf_linhas is not None:
             t = Tabela(
-                nome=t.nome, df=t.df.head(top_n), fmt=t.fmt, grafico=t.grafico,
-                pdf_linhas=None, detalhe=t.detalhe, pdf_grafico=t.pdf_grafico,
+                nome=t.nome, df=t.df, fmt=t.fmt, grafico=t.grafico,
+                pdf_linhas=top_n, detalhe=t.detalhe, pdf_grafico=t.pdf_grafico,
             )
         tabelas.append(t)
     return Relatorio(

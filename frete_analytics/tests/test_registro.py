@@ -191,3 +191,26 @@ def test_trocar_numero_do_pedido_da_cotacao(conn):
     for antigo, novo in ((400010, 400020), (400010, 400010), (400010, "abc"), (999, 400030)):
         with pytest.raises(ValueError):                                     # já tem cotação, igual, texto, sem cotação
             registro.trocar_pedido(conn, antigo, novo)
+
+
+def test_escolhida_antes_da_nf_com_historico(conn):
+    """15/12 (usuário): marcar a transportadora escolhida nas cotadas sem NF; cada troca fica no histórico."""
+    registro.registrar_cotacao(conn, 9001, ["KRONOS", "GAIVOTA", "TEX"], cidade="CIDADE", uf="MG", volumes=26)
+    registro.anotar(conn, 9001, "KRONOS", registro.RESPONDEU, valor=775, prazo=9)
+    registro.anotar(conn, 9001, "GAIVOTA", registro.RESPONDEU, valor=822.68, prazo=3)
+    with pytest.raises(ValueError):
+        registro.escolher(conn, 9001, "TEX")                       # ainda aguardando: não dá para escolher
+    registro.escolher(conn, 9001, "kronos")
+    registro.escolher(conn, 9001, "KRONOS")                         # mesma: não repete no histórico
+    registro.escolher(conn, 9001, "GAIVOTA")
+    assert registro.cotacao(conn, 9001)["escolhida"] == "GAIVOTA"
+    assert [p["transportadora"] for p in registro.propostas(conn, 9001) if p["escolhida"]] == ["GAIVOTA"]
+    registro.desfazer_escolha(conn, 9001)
+    assert registro.cotacao(conn, 9001)["escolhida"] is None
+    hist = [(r["campo"], r["antes"], r["depois"]) for r in conn.execute(
+        "SELECT campo, antes, depois FROM cotacao_edicoes WHERE pedido = 9001 ORDER BY id")]
+    assert hist == [("escolhida", None, "KRONOS"), ("escolhida", "KRONOS", "GAIVOTA"), ("escolhida", "GAIVOTA", None)]
+    # a planilha continua pela transportadora da NF: a marca não vira "Sim" no historico_cotacoes
+    registro.escolher(conn, 9001, "KRONOS")
+    linhas = registro.linhas_historico(conn, 9001, escolhida_curta="GAIVOTA")
+    assert {l["Transportadora"].upper(): l["Escolhida"] for l in linhas} == {"KRONOS": "Não", "GAIVOTA": "Sim"}

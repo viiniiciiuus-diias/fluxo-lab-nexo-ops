@@ -705,7 +705,7 @@ def vinculo_exato(cand):
     """{nf: pedido} a partir dos pares (numero, numero_ped) que batem CNPJ + valor + data.
 
     Em rodadas (23/11): o pedido já ligado a uma NF sai das outras. Cliente que
-    repete o mesmo pedido (CLIENTE X: 375269 em 11/11 -> NF 281323 e 396626 em
+    repete o mesmo pedido (CLIENTE X: 375269 em 11/11 -> NF 281323 e 900626 em
     19/11 -> NF 281458, mesmo valor) deixava a NF nova com 2 candidatos, e ela
     aparecia como "pedido diferente" com diferença 0,00. Empate verdadeiro (2
     pedidos livres para a mesma NF) continua sem vínculo.

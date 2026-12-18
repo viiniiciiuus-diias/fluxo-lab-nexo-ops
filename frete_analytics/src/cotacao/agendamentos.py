@@ -206,6 +206,16 @@ def _saidas(conn):
         return {}
 
 
+def nfs_bonificacao(conn_fat):
+    """NFs com item de BONIFICAÇÃO (banco do faturamento, só leitura). Banco sem as tabelas (testes): vazio."""
+    try:
+        return {int(r[0]) for r in conn_fat.execute(
+            """SELECT DISTINCT CAST(n.numero AS INTEGER) FROM notas n JOIN itens i ON i.nota_id = n.id
+               WHERE i.tipo_operacao = 'BONIFICACAO'""")}
+    except Exception:
+        return set()
+
+
 def lista(conn_cot, conn_fat, desde=None, ate=None, clientes=None):
     """NFs dos clientes com agendamento, com a situação atual (sem valores em R$)."""
     clientes = clientes or CLIENTES
@@ -214,7 +224,10 @@ def lista(conn_cot, conn_fat, desde=None, ate=None, clientes=None):
                "CNPJ"]
     frete = atualizador.ler_frete_nf(conn_fat)
     raiz = frete["documento_destinatario"].fillna("").astype(str).str[:8]
-    nfs = frete[(frete["status"] == "AUTORIZADA") & (frete["venda"] == 1) & raiz.isin(clientes)].copy()
+    # 09/12 (usuário): "não está aparecendo o texto de e-mail das Bazar Estrela bonificadas, e todas devem aparecer": NF de
+    # BONIFICAÇÃO também vai para a loja e também agenda (antes só NF de venda; ex.: 281615-281617 de 08/12)
+    nfs = frete[(frete["status"] == "AUTORIZADA") & ((frete["venda"] == 1) | frete["numero"].astype(int).isin(
+        nfs_bonificacao(conn_fat))) & raiz.isin(clientes)].copy()
     if desde:
         nfs = nfs[nfs["data"].str[:10] >= desde.isoformat()]
     if ate:
@@ -258,6 +271,17 @@ TIPO_FILA = {"52345678": "BAZAR ESTRELA"}   # raiz do CNPJ -> tipo na Fila ("Ped
 DIAS_PEDIDO_ABERTO = 60
 
 
+def pedidos_encerrados(conn_fat):
+    """Pedidos encerrados no Faturar (faturamento.db, só leitura; `pedidos_encerrados` ativos): cancelados ("Cancelar
+    este pedido", substituídos) ou marcados como faturado numa NF de valor diferente. Nos dois casos o pedido não
+    espera mais nota (11/12, usuário: o 900579 cancelado continuava "pendente" nos Agendamentos). Reabrir no Faturar
+    (desfeito_em) devolve o pedido para a lista."""
+    if not conn_fat.execute("SELECT 1 FROM sqlite_master WHERE name = 'pedidos_encerrados'").fetchone():
+        return set()
+    return {int(n) for (n,) in conn_fat.execute(
+        "SELECT numero FROM pedidos_encerrados WHERE desfeito_em IS NULL AND numero IS NOT NULL")}
+
+
 def pedidos_sem_nf(conn_cot, conn_fat, clientes=None, hoje=None, dias=DIAS_PEDIDO_ABERTO):
     """Pedidos dos clientes com agendamento que ainda não viraram NF (pedido do usuário, 17/11).
 
@@ -293,6 +317,7 @@ def pedidos_sem_nf(conn_cot, conn_fat, clientes=None, hoje=None, dias=DIAS_PEDID
     doc = frete["documento_destinatario"].fillna("").astype(str)
     nfs = frete[(frete["status"] == "AUTORIZADA") & doc.str[:8].isin(raizes)]
     ja = set(registro.vinculos_manuais(conn_cot).values()) | set(_vinculo(conn_cot, conn_fat, nfs).values())
+    ja |= pedidos_encerrados(conn_fat)    # 11/12 (usuário): cancelado no Faturar (900579) não fica pendente aqui
     ag_ped = atuais(conn_cot, "pedido")
     cidade = (nfs.sort_values("data").groupby("documento_destinatario")["cidade_dest"].last().to_dict()
               if not nfs.empty else {})
@@ -383,6 +408,13 @@ def _ler_com_cache(chave, caminho, ler, fixo=False):
     guardado = _CACHE_OC.get(chave)
     if guardado and ((fixo and guardado[1]) or agora - guardado[2] < REVER_S):
         return guardado[1]
+    if fixo and not guardado:
+        # 15/12 (rede lenta): XML de NF emitida não muda; se a leitura já está em disco com valor, usa sem ir à rede
+        # (antes conferia a data de cada XML na TEMP BKP na 1ª abertura depois de ligar o painel).
+        lido = _disco().get(_chave_disco(chave))
+        if lido and lido[1]:
+            _CACHE_OC[chave] = (lido[0], lido[1], agora)
+            return lido[1]
     try:
         mtime = caminho.stat().st_mtime_ns
     except OSError:
@@ -527,3 +559,67 @@ def sem_agendamento(df, hoje=None, dias=DIAS_SEM_AGENDAMENTO):
     emissao = pend["EMISSAO"].dt.date.to_numpy(dtype="datetime64[D]")
     pend["DIAS"] = np.maximum(np.busday_count(emissao, np.datetime64(hoje, "D")), 0)
     return pend[pend["DIAS"] >= dias].sort_values(["DIAS", "NF"], ascending=[False, True]).reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- e-mail de agendamento enviado (15/12)
+# 15/12 (usuário): "preciso que fique um aviso de email não enviado para o bazar_estrela, pois estou deixando de enviar e
+# não pode. Assim que uma nova nota do Bazar Estrela aparecer já deve vir a notificação de email e só sair quando eu marcar
+# quando enviado". Toda NF da Bazar Estrela (venda e bonificação, as mesmas do rascunho) fica pendente até alguém marcar
+# "e-mail enviado". O sistema não envia nada. Marcar e desfazer viram linhas (nada é apagado).
+CLIENTES_EMAIL = {"52345678": "BAZAR ESTRELA"}
+INICIO_AVISO_EMAIL = date(2026, 12, 1)   # escolha minha: as de dezembro aparecem e as já enviadas são marcadas de uma vez
+ESQUEMA_EMAIL = """
+CREATE TABLE agendamento_emails (
+    id INTEGER PRIMARY KEY,
+    nf INTEGER NOT NULL,
+    enviado INTEGER NOT NULL,
+    registrado_em TEXT NOT NULL,
+    registrado_por TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_agendamento_emails_nf ON agendamento_emails(nf);
+"""
+
+
+def _tem_tabela_email(conn):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'agendamento_emails'").fetchone() is not None
+
+
+def emails_enviados(conn):
+    """{nf: {registrado_em, registrado_por}} das NFs com o e-mail marcado como enviado (vale a última marcação)."""
+    if not _tem_tabela_email(conn):
+        return {}
+    linhas = conn.execute(
+        """SELECT nf, enviado, registrado_em, registrado_por FROM agendamento_emails
+           WHERE id IN (SELECT MAX(id) FROM agendamento_emails GROUP BY nf)""").fetchall()
+    return {int(nf): {"registrado_em": em, "registrado_por": por} for nf, env, em, por in linhas if env}
+
+
+def marcar_email(conn, nfs, enviado=True, por=""):
+    """Marca (ou desmarca) o e-mail das NFs. Só grava o que muda. Devolve quantas mudaram.
+    A tabela nasce na 1ª marcação, com backup do banco antes."""
+    if not _tem_tabela_email(conn):
+        if not enviado:
+            return 0
+        _backup(conn, "cotacoes_antes_agendamento_emails")
+        conn.executescript(ESQUEMA_EMAIL)
+    ja = emails_enviados(conn)
+    mudou = 0
+    for nf in dict.fromkeys(int(n) for n in nfs):
+        if (nf in ja) == bool(enviado):
+            continue
+        conn.execute("INSERT INTO agendamento_emails (nf, enviado, registrado_em, registrado_por) VALUES (?,?,?,?)",
+                     (nf, 1 if enviado else 0, registro.agora(), por or ""))
+        mudou += 1
+    conn.commit()
+    return mudou
+
+
+def emails_pendentes(conn, df, clientes=None, inicio=INICIO_AVISO_EMAIL):
+    """Linhas de `lista()` dos clientes de CLIENTES_EMAIL, emitidas desde `inicio`, sem o e-mail marcado como enviado."""
+    clientes = clientes or CLIENTES_EMAIL
+    if df.empty:
+        return df
+    enviados = emails_enviados(conn)
+    pend = df[df["CNPJ"].astype(str).str[:8].isin(clientes) & (df["EMISSAO"] >= pd.Timestamp(inicio))
+              & ~df["NF"].astype(int).isin(enviados)]
+    return pend.sort_values("NF").reset_index(drop=True)

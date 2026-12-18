@@ -11,6 +11,7 @@ Quem enviou daqui fica na tabela `canhotos_recebidos` deste banco (v14).
 import os
 import re
 import time
+from .rede_cache import em_segundo_plano
 from datetime import datetime
 from pathlib import Path
 
@@ -50,20 +51,15 @@ def versao_do_arquivo(nome):
     return int(m.group(1)) if m else 1
 
 
-_CACHE = {"quando": 0.0, "pasta": None, "arquivos": {}}
-
-
 def pasta(ano=None):
     if os.environ.get("FRETE_PASTA_CANHOTOS"):     # homologação: mesma variável do frete_analytics
         return Path(os.environ["FRETE_PASTA_CANHOTOS"])
     return Path(MODELO_PASTA.format(ano=ano or datetime.now().year))
 
 
-def na_pasta(caminho=None, segundos=60):
-    """{nf: arquivo (versão mais nova)}; None se a pasta da rede não responder. Lista guardada por 60 s."""
-    caminho = Path(caminho) if caminho else pasta()
-    if _CACHE["pasta"] == str(caminho) and time.time() - _CACHE["quando"] < segundos:
-        return _CACHE["arquivos"]
+def _listar(caminho_txt):
+    """{nf: arquivo (versão mais nova)} da pasta; None se a pasta da rede não responder."""
+    caminho = Path(caminho_txt)
     achados = {}
     try:
         for e in os.scandir(caminho):
@@ -75,9 +71,21 @@ def na_pasta(caminho=None, segundos=60):
                     achados[nf] = (quando, str(caminho / e.name))
     except OSError:
         return None
-    arquivos = {nf: arq for nf, (_, arq) in achados.items()}
-    _CACHE.update(quando=time.time(), pasta=str(caminho), arquivos=arquivos)
-    return arquivos
+    return {nf: arq for nf, (_, arq) in achados.items()}
+
+
+# 15/12 (rede lenta travava o portal: o aviso do menu lateral lê esta pasta em toda página): leitura em segundo plano,
+# a página usa a última lista guardada (utils/rede_cache.py).
+_listar_bg = em_segundo_plano(validade=60, espera=3)(_listar)
+
+
+def na_pasta(caminho=None, segundos=60):
+    """{nf: arquivo (versão mais nova)}; None se a pasta da rede não responder (ou, na 1ª leitura, não responder em
+    3 s). Lista guardada e relida em segundo plano a cada 60 s; `segundos=0` lê direto (testes)."""
+    caminho = Path(caminho) if caminho else pasta()
+    if segundos <= 0:
+        return _listar(str(caminho))
+    return _listar_bg(str(caminho))
 
 
 def tipo(dados):
@@ -175,7 +183,7 @@ def salvar(conn, nf, dados, por="", caminho=None, sufixo=None):
         destino, versao = caminho / f"{nome}{ext}", versao + 1
     with open(destino, "xb") as f:          # "x": falha se o arquivo aparecer no meio do caminho
         f.write(dados)
-    _CACHE["quando"] = 0.0
+    _listar_bg.clear()
     conn.execute("INSERT INTO canhotos_recebidos (nf, arquivo, enviado_em, enviado_por) VALUES (?, ?, ?, ?)",
                  (int(nf), str(destino), now_iso(), por or ""))
     conn.commit()

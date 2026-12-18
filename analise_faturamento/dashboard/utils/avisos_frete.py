@@ -177,6 +177,30 @@ def sem_agendamento(conn_frete, conn_fat, hoje, dias=DIAS_SEM_AGENDAMENTO, vincu
     return sorted(out, key=lambda x: (-x["dias"], x["nf"]))
 
 
+# 15/12 (usuário): "preciso que fique um aviso de email não enviado para o bazar_estrela [...] só sair quando eu marcar quando
+# enviado". Cópia de frete_analytics `agendamentos.emails_pendentes` (MUDAR NOS DOIS): NF autorizada da Bazar Estrela, de venda
+# ou com item de bonificação, emitida desde INICIO_AVISO_EMAIL, sem marcação "enviado" em agendamento_emails (só leitura).
+INICIO_AVISO_EMAIL = date(2026, 12, 1)
+
+
+def sem_email(conn_frete, conn_fat):
+    """[nf] das NFs da Bazar Estrela com o e-mail de agendamento ainda não marcado como enviado."""
+    linhas = conn_fat.execute(
+        """SELECT CAST(v.numero AS INTEGER) FROM v_frete_nf v
+           WHERE v.status = 'AUTORIZADA' AND substr(v.data, 1, 10) >= ?
+             AND substr(COALESCE(v.documento_destinatario, ''), 1, 8) = ?
+             AND (v.venda = 1 OR EXISTS (SELECT 1 FROM notas n JOIN itens i ON i.nota_id = n.id
+                                         WHERE CAST(n.numero AS INTEGER) = CAST(v.numero AS INTEGER)
+                                           AND i.tipo_operacao = 'BONIFICACAO'))
+           ORDER BY 1""", (INICIO_AVISO_EMAIL.isoformat(), RAIZ_BAZAR_ESTRELA)).fetchall()
+    enviados = set()
+    if conn_frete is not None and _tem(conn_frete, "agendamento_emails"):
+        enviados = {int(r[0]) for r in conn_frete.execute(
+            """SELECT nf FROM agendamento_emails WHERE enviado = 1
+               AND id IN (SELECT MAX(id) FROM agendamento_emails GROUP BY nf)""")}
+    return [nf for (nf,) in linhas if nf not in enviados]
+
+
 @st.cache_data(ttl=300, show_spinner=False)
 def contar_agora(hoje_iso):
     """{canhotos, agendamentos} de agora (None = não deu para ler). Guardado por 5 min."""
@@ -185,11 +209,12 @@ def contar_agora(hoje_iso):
     hoje = date.fromisoformat(hoje_iso)
     con = conectar_frete_ro()
     if con is None:
-        return {"canhotos": None, "agendamentos": None}
+        return {"canhotos": None, "agendamentos": None, "emails": None}
     with con as cf, conectar() as conn:
         c = canhotos_atrasados(cf, hoje, canh.na_pasta())
         a = sem_agendamento(cf, conn, hoje)
-    return {"canhotos": None if c is None else len(c), "agendamentos": len(a)}
+        e = sem_email(cf, conn)
+    return {"canhotos": None if c is None else len(c), "agendamentos": len(a), "emails": len(e)}
 
 
 def _link(texto, url):
@@ -198,26 +223,32 @@ def _link(texto, url):
 
 def lateral():
     """Avisos no menu lateral, cada um só para quem pode abrir a página onde ele se resolve. Nunca derruba a página."""
-    from .portal import pode
+    from .portal import area, pode
 
+    lado = area("avisos")     # 17/12: faixa abaixo do menu do topo (antes, menu lateral)
     ver_canhoto = pode("fretes/Saidas_do_dia") or pode("faturamento/Faturar")
     ver_agenda = pode("fretes/Agendamentos")
+    ver_email = ver_agenda and pode("email_agendamento")   # 15/12: quem monta o e-mail
     if not (ver_canhoto or ver_agenda):
         return
     try:
         n = contar_agora(date.today().isoformat())
     except Exception as erro:
-        st.sidebar.caption(f"Avisos de canhoto e agendamento indisponíveis agora ({type(erro).__name__})")
+        lado.caption(f"Avisos de canhoto e agendamento indisponíveis agora ({type(erro).__name__})")
         return
     if ver_canhoto and n["canhotos"]:
-        with st.sidebar.container(border=True):
+        with lado.container(border=True):
             st.markdown(f"**:orange-badge[{n['canhotos']}] canhoto(s) do nosso carro atrasado(s) "
                         f"({DIAS_CANHOTO}+ dias úteis)**")
             if pode("fretes/Saidas_do_dia"):
                 _link("🧾 Abrir Saídas do dia", "/fretes/Saidas_do_dia")
             else:
                 st.caption("Envie pelo Faturar > Controle > Canhotos.")
+    if ver_email and n.get("emails"):
+        with lado.container(border=True):
+            st.markdown(f"**:red-badge[{n['emails']}] NF(s) da Bazar Estrela com o e-mail NÃO ENVIADO**")
+            _link("✉️ Abrir Agendamentos", "/fretes/Agendamentos")
     if ver_agenda and n["agendamentos"]:
-        with st.sidebar.container(border=True):
+        with lado.container(border=True):
             st.markdown(f"**:orange-badge[{n['agendamentos']}] NF(s) de cliente que agenda ainda sem agendamento**")
             _link("📅 Abrir Agendamentos", "/fretes/Agendamentos")

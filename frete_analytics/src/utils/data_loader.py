@@ -32,7 +32,7 @@ def _ler_aba(aba):
     Lê uma aba da planilha FRETES MENSAIS da pasta ITENS PARA CONSULTA
     (ou da cópia automática, se a rede estiver fora).
     """
-    caminho, origem = planilha_fretes()
+    caminho, origem = planilha_fretes(para_ler=True)   # 15/12: cópia local em dia (rede lenta)
     if caminho is None:
         raise FileNotFoundError(
             "Planilha FRETES MENSAIS não encontrada na pasta ITENS PARA CONSULTA da rede "

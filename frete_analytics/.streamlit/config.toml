@@ -1,24 +1,42 @@
-# Tema Nexo Ops (23/11/2026): o mesmo visual do Portal Nexo Ops. Portfólio: paleta verde-azulada e fonte do sistema.
+# Tema Nexo Ops (23/11/2026): o mesmo visual do Portal Nexo Ops. Portfólio: paleta azul-marinho e ciano e fonte do sistema.
 # Cores dos gráficos: mesma paleta de utils/visual.py (conferida para daltonismo).
 # 25/11 (usuário): tema claro e escuro. A escolha é da pessoa (fim do menu lateral, cookie cr_tema) e o
 # utils/visual.py garante que o padrão continua o escuro. As cores dos dois ficam aqui.
 [theme]
-primaryColor = "#0B7383"
+primaryColor = "#168FA0"
 baseRadius = "small"
-font = "Segoe UI, Roboto, Helvetica Neue, sans-serif"
-headingFont = "Segoe UI, Roboto, Helvetica Neue, sans-serif"
-chartCategoricalColors = ["#168FA0", "#9085e9", "#c98500", "#d55181", "#3987e5", "#d95926", "#a3b33a", "#8d6e63"]
+# 08/12 (Traço Nexo Ops): link sem a cor da marca (sublinhado, cor do texto). O ciano Nexo Ops é da marca; o vermelho fica só para erro.
+linkUnderline = true
+font = "Bahnschrift, Segoe UI, sans-serif"
+headingFont = "Bahnschrift SemiCondensed, Bahnschrift, Segoe UI, sans-serif"
+# 08/12 (Traço Nexo Ops, etapa 2): a 1ª cor das séries é cinza; a cor da marca só no destaque (visual.py).
+chartCategoricalColors = ["#8e919b", "#3987e5", "#c98500", "#199e70", "#d95926", "#9085e9", "#d55181", "#0ca30c"]
 
 [theme.dark]
-backgroundColor = "#0B1626"
-secondaryBackgroundColor = "#12223A"
+backgroundColor = "#0d0d10"
+secondaryBackgroundColor = "#16161b"
 textColor = "#F4F7FA"
-linkColor = "#20C5D8"
-borderColor = "#24395A"
+linkColor = "#F4F7FA"
+borderColor = "#2a2a31"
+dataframeHeaderBackgroundColor = "#121216"
+# 08/12: cores de status (st.error/st.warning/st.success, st.badge). Erro #f04438: vermelho puxado para o laranja,
+# diferente do ciano Nexo Ops #168FA0 dos botões e traços. Contraste do texto sobre o fundo de cada um >= 7:1.
+redColor = "#f04438"
+redBackgroundColor = "#2a1215"
+redTextColor = "#ff8e8e"
+orangeColor = "#ffb547"
+orangeBackgroundColor = "#2a1f0c"
+orangeTextColor = "#ffc164"
+yellowColor = "#ffb547"
+yellowBackgroundColor = "#2a1f0c"
+yellowTextColor = "#ffc164"
+greenColor = "#3dd68c"
+greenBackgroundColor = "#0f2419"
+greenTextColor = "#5be0a0"
 
 [theme.dark.sidebar]
-backgroundColor = "#0D1B2F"
-secondaryBackgroundColor = "#12223A"
+backgroundColor = "#0b0b0e"
+secondaryBackgroundColor = "#16161b"
 
 [theme.light]
 backgroundColor = "#F4F7FA"
@@ -26,6 +44,18 @@ secondaryBackgroundColor = "#E6ECF3"
 textColor = "#142B4A"
 linkColor = "#142B4A"
 borderColor = "#D3DCE7"
+redColor = "#d92d20"
+redBackgroundColor = "#feeceb"
+redTextColor = "#b42318"
+orangeColor = "#dc8a00"
+orangeBackgroundColor = "#fff4e0"
+orangeTextColor = "#8a5300"
+yellowColor = "#dc8a00"
+yellowBackgroundColor = "#fff4e0"
+yellowTextColor = "#8a5300"
+greenColor = "#12804f"
+greenBackgroundColor = "#e7f6ee"
+greenTextColor = "#0e7a45"
 
 [theme.light.sidebar]
 backgroundColor = "#EAF0F6"
