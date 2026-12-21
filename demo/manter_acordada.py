@@ -20,12 +20,21 @@ PAINEIS = {"faturamento": ("https://nexo-ops-faturamento.streamlit.app/", "Visã
            "fretes": ("https://nexo-ops-fretes.streamlit.app/", "Frete Analytics")}
 
 
-def portal():
+def portal(tentativas=4, espera=30):
     inicio = time.time()
-    with urllib.request.urlopen(PORTAL, timeout=180) as r:
-        ok = r.status == 200 and b"Portal" in r.read()
-    print(f"portal: {'ok' if ok else 'ERRO'} em {time.time() - inicio:.0f}s")
-    return ok
+    for i in range(1, tentativas + 1):
+        try:
+            with urllib.request.urlopen(PORTAL, timeout=180) as r:
+                if r.status == 200 and b"Portal" in r.read():
+                    print(f"portal: ok na tentativa {i} em {time.time() - inicio:.0f}s")
+                    return True
+            print(f"portal: tentativa {i} ainda sem a página (acordando?)")
+        except Exception as e:
+            print(f"portal: tentativa {i} falhou ({e})")
+        if i < tentativas:
+            time.sleep(espera)
+    print(f"portal: ERRO depois de {tentativas} tentativas")
+    return False
 
 
 def _texto(pagina):
